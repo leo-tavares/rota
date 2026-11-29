@@ -30,7 +30,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from email.message import Message
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from xml.parsers import expat
 
@@ -83,6 +83,7 @@ class Theme:
     ink = "#192C39"
     muted = "#526471"
     border = "#D4DDE2"
+    field_edge = "#A4B2BB"
     line = "#E6EBEE"
     accent = "#096957"
     accent_hover = "#075343"
@@ -93,6 +94,8 @@ class Theme:
     amber_soft = "#FFF0C9"
     font = "Segoe UI"
     mono = "Consolas"
+    control_radius = 5
+    check_radius = 3
 
 
 def uid():
@@ -1006,6 +1009,144 @@ def configure_scrollbars(root, style):
             ])
 
 
+def control_tile(root, size, radius, surface, fill, edge, stroke, mark=""):
+    """Pequena imagem antialias. O ttk estende apenas o centro, preservando os cantos."""
+    def rgb(color):
+        return tuple(v // 257 for v in root.winfo_rgb(color))
+
+    def mix(a, b, coverage):
+        weight = min(1, max(0, coverage))
+        return tuple(round(x + (y-x)*weight) for x, y in zip(a, b))
+
+    base, inside, outline = map(rgb, (surface, fill, edge))
+    points = {"check": ((.23,.50), (.42,.69), (.78,.30)),
+              "dash": ((.25,.50), (.75,.50)),
+              "arrow": ((.29,.41), (.50,.61), (.71,.41))}.get(mark, ())
+    segments = [(ax*size, ay*size, (bx-ax)*size, (by-ay)*size)
+                for (ax, ay), (bx, by) in zip(points, points[1:])]
+    ink = outline if mark == "arrow" else rgb("white")
+    rows = []
+    for y in range(size):
+        pixels = []
+        for x in range(size):
+            px, py = x + .5, y + .5
+            dx = abs(px - size/2) - size/2 + radius
+            dy = abs(py - size/2) - size/2 + radius
+            dist = (max(0, dx)**2 + max(0, dy)**2)**.5 + min(0, max(dx, dy)) - radius
+            color = mix(base, outline, .5-dist)
+            color = mix(color, inside, .5-dist-stroke)
+            if mark == "arrow":
+                color = inside
+            for ax, ay, sx, sy in segments:
+                fraction = min(1, max(0, ((px-ax)*sx + (py-ay)*sy) / (sx*sx+sy*sy)))
+                gap = ((px-ax-fraction*sx)**2 + (py-ay-fraction*sy)**2)**.5
+                color = mix(color, ink, .5 + size*.055 - gap)
+            pixels.append("#%02x%02x%02x" % color)
+        # Tk repete o miolo em mosaico. Uma faixa larga reduz o custo de repintar
+        # campos longos no Windows, sem mudar o raio nos quatro cantos.
+        if not mark:
+            middle = size // 2
+            pixels[middle:middle] = [pixels[middle]] * 48
+        rows.append("{" + " ".join(pixels) + "}")
+    if not mark:
+        rows[middle:middle] = [rows[middle]] * 16
+    image = tk.PhotoImage(master=root)
+    image.put(" ".join(rows))
+    return image
+
+
+def configure_controls(root, style):
+    if hasattr(root, "_control_images"):
+        return
+    images = root._control_images = {}
+    t = Theme
+    scale = max(1, root.winfo_fpixels("1i") / 96)
+    radius = max(2, round(t.control_radius * scale))
+    def tile(surface, fill, edge, stroke=1, mark=""):
+        small = mark in ("check", "dash", "box", "arrow")
+        size = round(16*scale) if small else 2*radius+3
+        corner = round(t.check_radius*scale) if small else radius
+        key = (size, corner, surface, fill, edge, stroke*scale, mark)
+        if key not in images:
+            images[key] = control_tile(root, *key)
+        return images[key]
+
+    def shell(name, base, fill, edge, hover, down, focus, children):
+        element = "Rota." + name + ".border"
+        style.element_create(element, "image", tile(base, fill, edge),
+                             ("disabled", tile(base, base, t.border if base != t.nav else t.nav_alt)),
+                             ("pressed", tile(base, down, focus)),
+                             ("focus", tile(base, fill, focus, 2)),
+                             ("active", tile(base, hover, edge if fill != edge else hover)),
+                             border=radius+1, padding=1, width=2*radius+3, height=2*radius+3, sticky="nsew")
+        style.layout(name, [(element, {"sticky":"nsew", "children":children})])
+
+    def padded(kind, content):
+        return (kind+".padding", {"sticky":"nsew", "children":[(kind+"."+content, {"sticky":"nsew"})]})
+
+    for name, base, fill, edge, hover, down, fg in (
+        ("TButton", t.card, t.card, t.field_edge, t.bg, t.line, t.ink),
+        ("Panel.TButton", t.bg, t.card, t.field_edge, t.bg, t.line, t.ink),
+        ("Primary.TButton", t.card, t.accent, t.accent, t.accent_hover, t.accent_hover, "white"),
+        ("Quiet.TButton", t.card, t.card, t.card, t.bg, t.line, t.muted),
+        ("Tab.TButton", t.card, t.card, t.card, t.bg, t.line, t.muted),
+        ("Active.Tab.TButton", t.card, t.accent_soft, t.accent_soft, t.accent_soft, t.line, t.accent),
+        ("Nav.TButton", t.nav, t.nav_alt, t.nav_sel, t.nav_sel, t.nav_alt, t.nav_text),
+        ("Link.Nav.TButton", t.nav, t.nav, t.nav, t.nav_alt, t.nav_sel, t.nav_muted),
+    ):
+        focus = t.mint if base == t.nav or name == "Primary.TButton" else t.accent
+        shell(name, base, fill, edge, hover, down, focus, [padded("Button", "label")])
+        style.configure(name, background=base, foreground=fg, padding=(10, 5), anchor="center")
+        style.map(name, foreground=[("disabled", t.nav_muted if base == t.nav else t.muted)])
+    style.configure("Primary.TButton", font=(t.font, 10, "bold"), padding=(15, 6))
+    style.configure("Active.Tab.TButton", font=(t.font, 10, "bold"))
+    for tone, ink, tint in (("Success", t.accent, t.accent_soft), ("Warning", t.amber, t.amber_soft),
+                            ("Error", t.danger, t.danger_soft)):
+        name = tone + ".TLabel"
+        element = "Rota." + tone + ".surface"
+        style.element_create(element, "image", tile(t.card, tint, tint), border=radius+1,
+                             width=2*radius+3, height=2*radius+3, padding=0, sticky="nsew")
+        style.layout(name, [(element, {"sticky":"nsew", "children":[padded("Label", "label")]})])
+        style.configure(name, background=t.card, foreground=ink, padding=(8, 3),
+                        font=(t.font, 9, "bold"))
+
+    for prefix, base, fill, edge, fg, focus in (
+        ("", t.card, t.card, t.field_edge, t.ink, t.accent),
+        ("Nav.", t.nav, t.nav_alt, t.nav_sel, t.nav_text, t.mint),
+    ):
+        arrow = "Rota." + prefix + "Combobox.downarrow"
+        style.element_create(arrow, "image", tile(fill, fill, fg, 0, "arrow"), sticky="")
+        for kind in ("Entry", "Combobox"):
+            name = prefix+"T"+kind
+            children = [padded(kind, "textarea")]
+            if kind == "Combobox":
+                children.insert(0, (arrow, {"side":"right", "sticky":""}))
+            shell(name, base, fill, edge, fill, fill, focus, children)
+            style.configure(name, background=base, fieldbackground=fill, foreground=fg,
+                            insertcolor=fg, padding=(8, 5))
+            style.map(name, foreground=[("disabled", t.muted), ("readonly", fg)],
+                      fieldbackground=[("readonly", fill), ("disabled", base)])
+    style.configure("Method.TCombobox", foreground=t.accent)
+    style.configure("Nav.TEntry", padding=(31, 5, 8, 5))
+
+    def indicator(fill, edge, mark, stroke=1):
+        return tile(t.card, fill, edge, stroke, mark)
+    style.element_create("Rota.Checkbutton.indicator", "image", indicator(t.card, t.muted, "box"),
+                         ("disabled", "selected", indicator(t.scroll, t.scroll, "check")),
+                         ("disabled", indicator(t.bg, t.border, "box")),
+                         ("alternate", indicator(t.accent, t.accent, "dash")),
+                         ("selected", "focus", indicator(t.accent, t.ink, "check", 2)),
+                         ("selected", "active", indicator(t.accent_hover, t.accent_hover, "check")),
+                         ("selected", indicator(t.accent, t.accent, "check")),
+                         ("focus", indicator(t.card, t.accent, "box", 2)),
+                         ("active", indicator(t.accent_soft, t.accent, "box")))
+    style.layout("TCheckbutton", [("Checkbutton.padding", {"sticky":"nsew", "children":[
+        ("Rota.Checkbutton.indicator", {"side":"left", "sticky":""}),
+        ("Checkbutton.padding", {"side":"left", "children":[("Checkbutton.label", {"sticky":"w"})]})]})])
+    style.configure("TCheckbutton", background=t.card, padding=(3, 3))
+    style.map("TCheckbutton", background=[("active", t.card)])
+
+
 def configure_styles(root):
     t = Theme
     style = ttk.Style(root)
@@ -1014,34 +1155,7 @@ def configure_styles(root):
     root.option_add("*Menu.Font", (t.font, 10))
     root.option_add("*TCombobox*Listbox.font", (t.font, 10))
     style.configure(".", font=(t.font, 10), foreground=t.ink, background=t.card)
-    style.configure("TEntry", fieldbackground=t.card, bordercolor=t.border,
-                    lightcolor=t.border, darkcolor=t.border, padding=(7, 5))
-    style.map("TEntry", bordercolor=[("focus", t.accent)], lightcolor=[("focus", t.accent)],
-              darkcolor=[("focus", t.accent)])
-    style.configure("TCombobox", fieldbackground=t.card, background=t.card,
-                    bordercolor=t.border, lightcolor=t.border, darkcolor=t.border,
-                    arrowcolor=t.muted, padding=(7, 5))
-    style.map("TCombobox", fieldbackground=[("readonly", t.card)],
-              foreground=[("readonly", t.ink)], bordercolor=[("focus", t.accent)])
-    for name, bg, fg, hover, border in (
-        ("TButton", t.card, t.ink, t.bg, t.border),
-        ("Primary.TButton", t.accent, "white", t.accent_hover, t.accent),
-        ("Quiet.TButton", t.card, t.muted, t.bg, t.card),
-        ("Tab.TButton", t.card, t.muted, t.bg, t.card),
-        ("Active.Tab.TButton", t.card, t.accent, t.accent_soft, t.card),
-        ("Nav.TButton", t.nav_alt, t.nav_text, t.nav_sel, t.nav_alt),
-        ("Link.Nav.TButton", t.nav, t.nav_muted, t.nav_alt, t.nav),
-    ):
-        style.configure(name, background=bg, foreground=fg, bordercolor=border,
-                        lightcolor=border, darkcolor=border, focuscolor=fg,
-                        padding=(9, 5), anchor="center", relief="flat", borderwidth=1)
-        style.map(name, background=[("active", hover), ("pressed", hover)],
-                  foreground=[("disabled", t.muted)], lightcolor=[("active", border)],
-                  darkcolor=[("active", border)], bordercolor=[("focus", fg)])
-    style.configure("Primary.TButton", font=(t.font, 10, "bold"), padding=(15, 6))
-    style.configure("Method.TCombobox", foreground=t.accent, font=(t.mono, 11, "bold"))
-    style.configure("TCheckbutton", background=t.card, focuscolor=t.accent)
-    style.map("TCheckbutton", background=[("active", t.card)])
+    configure_controls(root, style)
     style.configure("Nav.Treeview", background=t.nav, fieldbackground=t.nav,
                     foreground=t.nav_text, borderwidth=0, relief="flat",
                     font=(t.font, 10), rowheight=34, indent=15)
@@ -1067,6 +1181,8 @@ def label(parent, text, size=10, color=None, *, bold=False, mono=False, bg=None,
 
 
 def button(parent, text, command, style="TButton", **kw):
+    if style == "TButton" and parent.cget("bg") == Theme.bg:
+        style = "Panel.TButton"
     return ttk.Button(parent, text=text, command=command, style=style, cursor="hand2", **kw)
 
 
@@ -1377,10 +1493,9 @@ def tab_bar(parent, options, selected, callback):
     bar.pack(fill="x")
     for key, title in options:
         item = frame(bar)
-        item.pack(side="left")
+        item.pack(side="left", padx=(0, 2), pady=(0, 4))
         button(item, title, lambda k=key: callback(k),
                "Active.Tab.TButton" if key == selected else "Tab.TButton").pack()
-        frame(item, Theme.accent if key == selected else Theme.card, height=2).pack(fill="x")
     frame(parent, Theme.line, height=1).pack(fill="x")
 
 
@@ -1394,7 +1509,8 @@ def env_choices(state, inherit=True):
 
 def choice_ids(parent, pairs, value, callback, width=24):
     index = next((i for i, (key, _) in enumerate(pairs) if key == value), 0)
-    box = ttk.Combobox(parent, values=[name for _, name in pairs], state="readonly", width=width)
+    style = "Nav.TCombobox" if parent.cget("bg") == Theme.nav else "TCombobox"
+    box = ttk.Combobox(parent, values=[name for _, name in pairs], state="readonly", width=width, style=style)
     box.current(index)
     box.bind("<<ComboboxSelected>>", lambda _: callback(pairs[box.current()][0]))
     return box
@@ -1423,6 +1539,38 @@ def place_window(win, parent, width, height):
     x = min(max(0, parent.winfo_rootx() + (parent.winfo_width()-width)//2), sw-width)
     y = min(max(0, parent.winfo_rooty() + (parent.winfo_height()-height)//2), sh-height-60)
     win.geometry(f"{width}x{height}+{x}+{max(0, y)}")
+
+
+def ask_name(title, prompt, *, parent, initialvalue=""):
+    win = modal(parent, title)
+    box = frame(win, padx=18, pady=16)
+    box.pack(fill="both", expand=True)
+    label(box, prompt, 11, bold=True).pack(anchor="w", pady=(0, 6))
+    value = tk.StringVar(win, value=initialvalue)
+    field = ttk.Entry(box, textvariable=value)
+    field.pack(fill="x")
+    actions = frame(box)
+    actions.pack(fill="x", pady=(14, 0))
+    result = None
+    def accept():
+        nonlocal result
+        if value.get().strip():
+            result = value.get().strip()
+            win.destroy()
+    save = button(actions, "Renomear" if initialvalue else "Criar", accept, "Primary.TButton")
+    save.pack(side="right")
+    button(actions, "Cancelar", win.destroy, "Quiet.TButton").pack(side="right", padx=6)
+    def update(*_):
+        save.state(["!disabled" if value.get().strip() else "disabled"])
+    value.trace_add("write", update)
+    update()
+    win.update_idletasks()
+    place_window(win, parent, max(365, win.winfo_reqwidth()), win.winfo_reqheight())
+    field.selection_range(0, "end")
+    field.focus_set()
+    field.bind("<Return>", lambda _: accept())
+    win.wait_window()
+    return result
 
 
 class App:
@@ -1543,21 +1691,22 @@ class App:
         label(head, "Coleções", 12, t.nav_text, bold=True).pack(side="left")
         self.new_button = button(head, "+ Novo", self.new_menu, "Nav.TButton", width=7)
         self.new_button.pack(side="right")
-        search = frame(side, t.nav_alt, padx=8, pady=5)
+        search = frame(side, t.nav)
         search.grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 7))
-        glyph = tk.Canvas(search, width=17, height=18, bg=t.nav_alt, highlightthickness=0)
+        self.search = tk.StringVar()
+        self.filter_entry = ttk.Entry(search, textvariable=self.search, style="Nav.TEntry",
+                                      width=12)
+        self.filter_entry.pack(fill="x")
+        glyph = tk.Canvas(self.filter_entry, width=17, height=18, bg=t.nav_alt, highlightthickness=0)
         glyph.create_oval(2, 2, 10, 10, outline=t.nav_muted, width=2)
         glyph.create_line(10, 10, 15, 15, fill=t.nav_muted, width=2)
-        glyph.pack(side="left", padx=(0, 6))
-        self.search = tk.StringVar()
-        self.filter_entry = tk.Entry(search, textvariable=self.search, bg=t.nav_alt, fg=t.nav_text,
-                     insertbackground=t.mint, relief="flat", bd=0, width=12)
-        self.filter_entry.pack(side="left", fill="x", expand=True)
+        glyph.place(x=8, rely=.5, anchor="w")
+        glyph.bind("<Button-1>", lambda _: self.filter_entry.focus_set())
         self.search_hint = label(self.filter_entry, "Filtrar itens", 10, t.nav_muted, bg=t.nav_alt)
-        self.search_hint.place(x=0, y=0)
+        self.search_hint.place(x=31, rely=.5, anchor="w")
         self.search_hint.bind("<Button-1>", lambda _: self.filter_entry.focus_set())
         self.filter_entry.bind("<FocusIn>", lambda _: self.search_hint.place_forget())
-        self.filter_entry.bind("<FocusOut>", lambda _: self.search_hint.place(x=0, y=0) if not self.search.get() else None)
+        self.filter_entry.bind("<FocusOut>", lambda _: self.search_hint.place(x=31, rely=.5, anchor="w") if not self.search.get() else None)
         self.filter_entry.bind("<Escape>", lambda _: self.search.set(""))
         tree_wrap = frame(side, t.nav)
         tree_wrap.grid(row=3, column=0, sticky="nsew", padx=7, pady=2)
@@ -1694,7 +1843,7 @@ class App:
 
     def new(self, kind):
         path = self.path
-        name = simpledialog.askstring(TYPES[kind], f"Nome da {TYPES[kind].lower()}", parent=self.root)
+        name = ask_name(TYPES[kind], f"Nome da {TYPES[kind].lower()}", parent=self.root)
         if not name or not name.strip():
             return
         if kind == "collection":
@@ -1715,7 +1864,7 @@ class App:
     def rename(self):
         if self.path:
             n = self.path[-1]
-            name = simpledialog.askstring("Renomear", "Nome", initialvalue=n["name"], parent=self.root)
+            name = ask_name("Renomear", "Nome", initialvalue=n["name"], parent=self.root)
             if name and name.strip():
                 n["name"] = name.strip()
                 self.refresh_tree()
@@ -2047,13 +2196,8 @@ class App:
         label(bar, "Resposta", 13, bold=True).pack(side="left")
         if reply and not busy:
             status = "Falha" if reply.error else f"{reply.status} {reply.reason}".strip()
-            if reply.error or reply.status >= 400:
-                fg, bg = Theme.danger, Theme.danger_soft
-            elif reply.status >= 300:
-                fg, bg = Theme.amber, Theme.amber_soft
-            else:
-                fg, bg = Theme.accent, Theme.accent_soft
-            label(bar, status, 9, fg, bg=bg, bold=True, padx=7, pady=2).pack(side="left", padx=10)
+            tone = "Error" if reply.error or reply.status >= 400 else "Warning" if reply.status >= 300 else "Success"
+            ttk.Label(bar, text=status, style=tone+".TLabel").pack(side="left", padx=10)
             info = f"{reply.elapsed * 1000:,.0f} ms".replace(",", ".")
             if not reply.error:
                 size = len(reply.data)
@@ -2458,7 +2602,7 @@ class EnvironmentWindow:
         RowEditor(self.area, env["variables"], self.app.changed, variables=True, add_label="Adicionar variável")
 
     def add(self):
-        name = simpledialog.askstring("Novo ambiente", "Nome do ambiente", parent=self.win)
+        name = ask_name("Novo ambiente", "Nome do ambiente", parent=self.win)
         if name and name.strip():
             env = dict(id=uid(), name=fresh_name(name.strip(), self.envs), variables=[])
             self.envs.append(env)
@@ -2466,7 +2610,7 @@ class EnvironmentWindow:
             self.refresh(env["id"])
 
     def rename(self, env):
-        name = simpledialog.askstring("Renomear ambiente", "Nome", initialvalue=env["name"], parent=self.win)
+        name = ask_name("Renomear ambiente", "Nome", initialvalue=env["name"], parent=self.win)
         if name and name.strip():
             env["name"] = fresh_name(name.strip(), [e for e in self.envs if e != env])
             self.app.changed()

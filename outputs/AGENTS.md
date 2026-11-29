@@ -10,7 +10,7 @@ Na área de desenvolvimento, o script e este guia ficam em `outputs/`. O diretó
 
 | Onde alterar | Responsabilidade |
 | --- | --- |
-| `Theme`, `configure_styles`, `configure_scrollbars` | Paleta, tipografia e estilos Tk/ttk, incluindo as barras de rolagem. Reutilize os componentes visuais existentes. |
+| `Theme`, `configure_styles`, `configure_controls`, `configure_scrollbars` | Paleta, tipografia, raios dos cantos e estados dos controles Tk/ttk. Os elementos visuais são gerados por janela principal e reutilizados pelos widgets. |
 | `make_node`, `env_for`, `auth_for`, `Variables` | Hierarquia de coleções, pastas e requisições, herança e expansão de `{{variavel}}`. |
 | `Workspace`, `validate`, `share_package`, `import_package` | Persistência local, validação e intercâmbio JSON versão 1. |
 | `prepare`, `perform`, `Job`, `Reply` | Montagem da requisição, transporte HTTP/HTTPS, cancelamento e captura dos bytes da resposta. |

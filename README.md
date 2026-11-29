@@ -6,7 +6,7 @@ Cliente HTTP para desenvolvedores, feito em Python e Tkinter para Windows 11.
 
 *Suas APIs em teste.*
 
-![O Rota recebe 20 produtos do DummyJSON e mostra o arraste da barra vertical até o fim da resposta JSON.](outputs/media/rota-rolagem-json.gif)
+![Consulta a 20 produtos no Rota, com os parâmetros ativos e a rolagem da resposta JSON.](outputs/media/rota-controles.gif)
 
 ## Funcionalidades principais
 

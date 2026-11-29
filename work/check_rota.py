@@ -400,11 +400,11 @@ def ui(temp, http):
     app.send()
     assert "cancelada" in app.replies[orig["id"]].error
     for typ, name in (("folder","Pasta A"), ("folder","Pasta B"), ("request","Nova")):
-        with patch.object(r.simpledialog, "askstring", return_value=name):
+        with patch.object(r, "ask_name", return_value=name):
             app.new(typ)
         root.update()
     assert [n["name"] for n in app.path] == ["Minha coleção","Pasta A","Pasta B","Nova"]
-    with patch.object(r.simpledialog,"askstring", return_value="Renomeada"):
+    with patch.object(r, "ask_name", return_value="Renomeada"):
         app.rename()
     app.path[-1]["auth"] = dict(mode="bearer",token="test-local-secret")
     app.export_selected()
