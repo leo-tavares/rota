@@ -41,11 +41,12 @@ Execute estes comandos na pasta que contém `outputs/` e `work/`.
 
 ```powershell
 py -B work/check_views.py
+py -B work/check_request_tools.py
 py -B work/check_scrollbars.py
 py -B work/check_rota.py
 ```
 
-Os dois primeiros comandos verificam os formatos de resposta e a interação com as barras de rolagem sem rede. O último usa HTTP e HTTPS em loopback, um espaço de trabalho temporário e uma janela Tk para testar o fluxo de envio, visualização, compartilhamento e persistência. O teste de TLS usa o OpenSSL do Git for Windows no caminho configurado em `work/check_rota.py`.
+Os três primeiros comandos verificam formatos de resposta, edição de requisições, busca, salvamento de variáveis e rolagem sem rede. O último usa HTTP e HTTPS em loopback, um espaço de trabalho temporário e uma janela Tk para testar o fluxo de envio, visualização, compartilhamento e persistência. O teste de TLS usa o OpenSSL do Git for Windows no caminho configurado em `work/check_rota.py`.
 
 Para verificar uma mudança de interface, envie uma requisição pelo botão **Enviar**, alterne entre **Corpo** e **Cabeçalhos**, escolha um formato manual e confira **Copiar**. Para um novo formato, cubra também um exemplo inválido ou truncado.
 

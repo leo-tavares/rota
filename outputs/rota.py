@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from email.message import Message
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from xml.parsers import expat
 
 
@@ -379,8 +379,16 @@ def import_package(state, package, parent_path=()):
     return len(incoming["roots"]), len(env_map)
 
 
+class RequestInputError(ValueError):
+    def __init__(self, message, *, variable=None, position=None):
+        super().__init__(message)
+        self.variable = variable
+        self.position = position
+
+
 class Variables:
     def __init__(self, environment):
+        self.environment = environment
         self.values = {}
         self.cache = {}
         for r in (environment or {}).get("variables", []):
@@ -393,7 +401,9 @@ class Variables:
         chunks, end, total = [], 0, len(value)
         for match in VARIABLE.finditer(value):
             key = match[1].strip()
-            need(key in self.values, "Variável ausente no ambiente: " + key)
+            if key not in self.values:
+                where = f'no ambiente “{self.environment["name"]}”' if self.environment else "(sem ambiente ativo)"
+                raise RequestInputError(f"Variável ausente {where}: {key}", variable=key)
             need(key not in chain and len(chain) < 50, "Referência circular ou muito profunda: " + key)
             if key not in self.cache:
                 self.cache[key] = self.expand(self.values[key], (*chain, key))
@@ -406,6 +416,19 @@ class Variables:
             return value
         chunks.append(value[end:])
         return "".join(chunks)
+
+    def source_position(self, template, position):
+        """Converte a posição do erro no JSON expandido para a posição no editor."""
+        offset = 0
+        for match in VARIABLE.finditer(template):
+            start = match.start() + offset
+            if position < start:
+                break
+            size = len(self.cache[match[1].strip()])
+            if position < start + size:
+                return match.start()
+            offset += size - len(match[0])
+        return position - offset
 
 
 PROXY_DEFAULTS = {"enabled": False, "host": "", "port": "8080", "authenticate": False,
@@ -494,7 +517,8 @@ class Prepared:
 
 def prepare(state, path):
     n = path[-1]
-    expand = Variables(find_env(state, env_for(state, path)[0])).expand
+    variables = Variables(find_env(state, env_for(state, path)[0]))
+    expand = variables.expand
     method = n["method"].strip()
     need(TOKEN.fullmatch(method), "Informe um método HTTP válido.")
     url = expand(n["url"]).strip()
@@ -546,7 +570,13 @@ def prepare(state, path):
         if kind == "json":
             try:
                 json.loads(content)
-            except ValueError as exc:
+            except json.JSONDecodeError as exc:
+                pos = variables.source_position(n["body"], exc.pos)
+                line = n["body"].count("\n", 0, pos) + 1
+                column = pos - n["body"].rfind("\n", 0, pos)
+                raise RequestInputError(f"JSON inválido na linha {line}, coluna {column}. {exc.msg}",
+                                        position=pos) from exc
+            except (ValueError, RecursionError) as exc:
                 raise ValueError(f"Corpo JSON inválido: {exc}") from exc
         body = content.encode()
     elif kind == "form":
@@ -583,6 +613,8 @@ class Reply:
     elapsed: float = 0
     truncated: bool = False
     error: str = ""
+    variable: str | None = None
+    position: int | None = None
 
 
 class Job:
@@ -1153,13 +1185,82 @@ def response_table(parent, view):
     vs.grid(row=0, column=1, sticky="ns")
     hs.grid(row=1, column=0, sticky="ew")
     tree.configure(yscrollcommand=auto_scroll(vs), xscrollcommand=auto_scroll(hs))
+    return tree
+
+
+class ResponseSearch:
+    """Busca sob demanda no texto visível ou nas linhas de uma tabela/árvore."""
+    def __init__(self, parent, target):
+        self.target = target
+        self.bar = frame(parent)
+        self.term = tk.StringVar(parent)
+        label(self.bar, "Buscar", 9, Theme.muted).pack(side="left", padx=(0, 5))
+        self.input = ttk.Entry(self.bar, textvariable=self.term, width=12)
+        self.input.pack(side="left", fill="x", expand=True)
+        self.result = label(self.bar, "", 9, Theme.muted)
+        self.result.pack(side="left", padx=4)
+        for title, command in (("Anterior", lambda: self.step(-1)), ("Próximo", self.step), ("Fechar", self.close)):
+            button(self.bar, title, command, "Quiet.TButton", width=len(title)).pack(side="left")
+        self.input.bind("<Return>", lambda _: self.step())
+        self.input.bind("<Shift-Return>", lambda _: self.step(-1))
+        self.bar.pack(fill="x", before=target.master, pady=(3, 2))
+        trace = self.term.trace_add("write", lambda *_: self.step(reset=True))
+        self.bar.bind("<Destroy>", lambda _: self.term.trace_remove("write", trace))
+        self.match = None
+        self.items = []
+        self.input.focus_set()
+
+    def close(self):
+        if isinstance(self.target, tk.Text):
+            self.target.tag_remove("found", "1.0", "end")
+        self.bar.destroy()
+        self.target.focus_set()
+        return "break"
+
+    def step(self, direction=1, reset=False):
+        term = self.term.get()
+        widget = self.target
+        if reset:
+            self.match = None
+        if isinstance(widget, tk.Text):
+            widget.tag_remove("found", "1.0", "end")
+            first = "1.0" if direction == 1 else "end-1c"
+            start = first if self.match is None else self.match[1 if direction == 1 else 0]
+            count = tk.IntVar(widget)
+            hit = widget.search(term, start, nocase=True, backwards=direction < 0, count=count) if term else ""
+            if hit:
+                end = widget.index(f"{hit}+{count.get()}c")
+                self.match = (hit, end)
+                widget.tag_configure("found", background=Theme.accent, foreground="white")
+                widget.tag_add("found", hit, end)
+                widget.see(hit)
+        else:
+            if reset:
+                self.items = []
+                pending = list(reversed(widget.get_children()))
+                while term and pending:
+                    iid = pending.pop()
+                    item = widget.item(iid)
+                    values = [item["text"], *item["values"]]
+                    if any(term.casefold() in str(value).casefold() for value in values):
+                        self.items.append(iid)
+                    pending.extend(reversed(widget.get_children(iid)))
+            hit = bool(self.items)
+            if hit:
+                self.match = (self.match + direction) % len(self.items) if self.match is not None else 0
+                iid = self.items[self.match]
+                widget.selection_set(iid)
+                widget.see(iid)
+        self.result.configure(text="Sem resultado" if term and not hit else "")
+        return "break"
 
 
 class RowEditor:
     """Linhas editáveis, com ordem estável e suporte a chaves repetidas."""
 
-    def __init__(self, parent, rows, changed, *, variables=False, add_label="Adicionar linha"):
+    def __init__(self, parent, rows, changed, *, variables=False, add_label="Adicionar linha", paste_kind=None):
         self.rows, self.changed, self.variables = rows, changed, variables
+        self.paste_kind = paste_kind
         outer = frame(parent)
         outer.pack(fill="both", expand=True)
         outer.columnconfigure(0, weight=1)
@@ -1192,6 +1293,9 @@ class RowEditor:
             key.grid(row=i, column=1, sticky="ew", padx=(0, 5), pady=2)
             val = entry(self.inner, r, "value", self.changed, width=6, show="•" if self.variables and r[flag] else "")
             val.grid(row=i, column=2, sticky="ew", pady=2)
+            if self.paste_kind:
+                key.bind("<<Paste>>", lambda e, idx=i-1: self.paste(idx, automatic=True))
+                val.bind("<<Paste>>", lambda e, idx=i-1: self.paste(idx, automatic=True, value_field=True))
             def toggle(value, record=r, widget=val):
                 record[flag] = value
                 if self.variables:
@@ -1201,14 +1305,57 @@ class RowEditor:
             check.variable = var
             button(self.inner, "×", lambda index=i-1: self.remove(index), "Quiet.TButton", width=2).grid(row=i, column=3, padx=(3, 0))
             self.last = key
-        button(self.inner, "+  " + self.add_label, self.add, "Quiet.TButton").grid(
+        actions = frame(self.inner)
+        actions.grid(
             row=len(self.rows)+1, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        button(actions, "+  " + self.add_label, self.add, "Quiet.TButton").pack(side="left")
+        if self.paste_kind:
+            button(actions, "Colar em bloco", self.paste, "Quiet.TButton").pack(side="left", padx=4)
         for widget in (self.canvas, self.inner, *self.inner.winfo_children()):
             widget.bind("<MouseWheel>", self.wheel)
 
     def wheel(self, event):
         if self.inner.winfo_height() > self.canvas.winfo_height():
             self.canvas.yview_scroll(-int(event.delta / 120), "units")
+        return "break"
+
+    def paste(self, index=None, *, automatic=False, value_field=False):
+        try:
+            source = self.inner.clipboard_get().strip()
+        except tk.TclError:
+            source = ""
+        lines = source.splitlines()
+        query = self.paste_kind == "params"
+        if automatic and len(lines) < 2:
+            populated = index is not None and bool(self.rows[index]["key"] or self.rows[index]["value"])
+            if not query or (value_field and populated) or "&" not in source or "://" in source:
+                return
+        try:
+            if query:
+                pairs = parse_qsl("&".join(lines).removeprefix("?"), keep_blank_values=True,
+                                  strict_parsing=True, errors="strict", max_num_fields=500)
+                need(pairs and all(k for k, _ in pairs), "Informe chaves e valores.")
+            else:
+                pairs = []
+                for line in lines:
+                    key, colon, value = line.partition(":")
+                    need(colon and TOKEN.fullmatch(key.strip()) and "\x00" not in value, "Cabeçalho inválido.")
+                    pairs.append((key.strip(), value.strip()))
+                need(0 < len(pairs) <= 500, "Quantidade inválida.")
+        except ValueError:
+            example = "limit=20&skip=40" if query else "Nome: valor, um cabeçalho por linha"
+            messagebox.showerror("Colar em bloco", f"Use até 500 campos. Formato: {example}.",
+                                 parent=self.inner.winfo_toplevel())
+            return "break"
+        if index is None:
+            index = len(self.rows)
+            if self.rows and not (self.rows[-1]["key"] or self.rows[-1]["value"]):
+                index -= 1
+        empty = index < len(self.rows) and not (self.rows[index]["key"] or self.rows[index]["value"])
+        insert = index if empty else min(index + 1, len(self.rows))
+        self.rows[insert:insert + int(empty)] = [row(k, v) for k, v in pairs]
+        self.changed()
+        self.draw()
         return "break"
 
     def add(self):
@@ -1290,6 +1437,7 @@ class App:
         self.body_mode = "auto"
         self.method_box = self.method_var = None
         self.env_window = None
+        self.search_target = self.response_search = None
         self.status = tk.StringVar(root, "Salvo localmente")
         configure_styles(root)
         root.title(f"{APP} · Cliente HTTP")
@@ -1327,6 +1475,8 @@ class App:
         root.bind("<Control-s>", lambda _: self.short_save())
         root.bind("<Control-n>", lambda _: self.new("request"))
         root.bind("<Control-o>", lambda _: self.import_file())
+        root.bind("<Control-f>", self.find_in_response)
+        root.bind("<Escape>", self.close_response_search, add="+")
         root.bind("<F2>", lambda _: self.rename())
         self.poll_timer = root.after(75, self.poll)
 
@@ -1499,6 +1649,7 @@ class App:
     def menu(self, entries, widget=None, event=None):
         menu = tk.Menu(self.root, tearoff=False, bg=Theme.card, fg=Theme.ink,
                        activebackground=Theme.accent_soft, activeforeground=Theme.ink)
+        menu.bind("<Unmap>", lambda _: menu.after_idle(menu.destroy))
         for name, cmd in entries:
             if cmd:
                 menu.add_command(label=name, command=cmd)
@@ -1515,9 +1666,23 @@ class App:
                    ("Nova coleção", lambda: self.new("collection"))], self.new_button)
 
     def item_menu(self, widget=None, event=None):
-        self.menu([("Nova requisição", lambda: self.new("request")), ("Nova pasta", lambda: self.new("folder")),
-                   ("", None), ("Renomear", self.rename), ("Mover para…", self.move),
-                   ("Exportar…", self.export_selected), ("Excluir…", self.delete)], widget, event)
+        entries = [("Nova requisição", lambda: self.new("request")), ("Nova pasta", lambda: self.new("folder")),
+                   ("", None)]
+        if self.path and self.path[-1]["kind"] == "request":
+            entries.append(("Duplicar", self.duplicate))
+        self.menu(entries + [("Renomear", self.rename), ("Mover para…", self.move),
+                             ("Exportar…", self.export_selected), ("Excluir…", self.delete)], widget, event)
+
+    def duplicate(self):
+        path = self.path
+        if len(path) < 2 or path[-1]["kind"] != "request":
+            return
+        source = path[-1]
+        siblings = path[-2]["children"]
+        clone = copy.deepcopy(source)
+        clone.update(id=uid(), name=fresh_name(source["name"] + " (cópia)", siblings))
+        siblings.insert(siblings.index(source) + 1, clone)
+        self.select(clone["id"])
 
     def context_menu(self, event):
         key = self.tree.identify_row(event.y)
@@ -1696,7 +1861,8 @@ class App:
         area = frame(self.editor, pady=10)
         area.pack(fill="both", expand=True)
         if self.page in ("params", "headers"):
-            RowEditor(area, n[self.page], self.changed, add_label="Adicionar parâmetro" if self.page == "params" else "Adicionar cabeçalho")
+            RowEditor(area, n[self.page], self.changed, paste_kind=self.page,
+                      add_label="Adicionar parâmetro" if self.page == "params" else "Adicionar cabeçalho")
         elif self.page == "body":
             self.body_editor(area, n)
         elif self.page == "auth":
@@ -1746,7 +1912,7 @@ class App:
             def edited(value):
                 n["body"] = value
                 self.changed()
-            text_area(area, n["body"], changed=edited)
+            self.body_text = text_area(area, n["body"], changed=edited)
         elif n["body_kind"] == "form":
             RowEditor(area, n["form"], self.changed, add_label="Adicionar campo")
         elif n["body_kind"] == "file":
@@ -1815,6 +1981,12 @@ class App:
             return
         try:
             prepared = prepare(self.state, self.path)
+        except RequestInputError as exc:
+            self.remember(key, Reply(error=str(exc), variable=exc.variable, position=exc.position))
+            self.draw_response()
+            if exc.position is not None:
+                self.focus_body(exc.position)
+            return
         except (ValueError, OSError, UnicodeError) as exc:
             self.remember(key, Reply(error=str(exc)))
             self.draw_response()
@@ -1824,6 +1996,16 @@ class App:
             self.events.put((key, job, perform(prepared, job)))
         threading.Thread(target=run, daemon=True, name="rota-http").start()
         self.draw_response()
+
+    def focus_body(self, position):
+        if self.path[-1]["body_kind"] != "json":
+            return
+        self.set_page("body")
+        editor = self.body_text
+        index = f"1.0 + {position} chars"
+        editor.mark_set("insert", index)
+        editor.see("insert")
+        editor.focus_set()
 
     def remember(self, key, reply):
         self.replies[key] = reply
@@ -1856,6 +2038,7 @@ class App:
 
     def draw_response(self):
         clear(self.response)
+        self.search_target = self.response_search = None
         reply = self.replies.get(self.selected)
         busy = self.selected in self.jobs
         self.send_button.configure(text="Cancelar" if busy else "Enviar")
@@ -1888,7 +2071,13 @@ class App:
                 label(middle, "Ctrl + Enter", 9, Theme.muted, mono=True).pack(pady=(4, 0))
             return
         if reply.error:
-            text_area(self.response, reply.error, wrap="word")
+            if reply.variable is not None:
+                button(self.response, "Editar variável", lambda: self.variable_dialog(reply.variable),
+                       "Quiet.TButton").pack(anchor="w")
+            elif reply.position is not None and self.path[-1]["body_kind"] == "json":
+                button(self.response, "Ir ao erro no corpo", lambda: self.focus_body(reply.position),
+                       "Quiet.TButton").pack(anchor="w")
+            self.search_target = text_area(self.response, reply.error, wrap="word")
             return
         view = (body_view(reply, self.body_mode) if self.response_page == "body" else
                 BodyView("raw", "\n".join(k + ": " + v for k, v in reply.headers)))
@@ -1929,11 +2118,126 @@ class App:
             picture.image = photo
             picture.pack(fill="both", expand=True)
         elif view.columns:
-            response_table(self.response, view)
-        elif view.mode == "base64":
-            text_area(self.response, "\n".join(view.text[i:i+76] for i in range(0, len(view.text), 76)))
+            tree = self.search_target = response_table(self.response, view)
+            def cell_menu(event):
+                iid = tree.identify_row(event.y)
+                column = tree.identify_column(event.x)
+                if iid and column and tree.identify_region(event.x, event.y) in ("cell", "tree"):
+                    col = int(column[1:])
+                    values = view.rows[int(iid)-1]
+                    if view.mode == "xml":
+                        value = values[col + 1]
+                    elif col and col <= len(values):
+                        value = values[col - 1]
+                    else:
+                        return
+                    self.menu([("Salvar no ambiente…", lambda: self.variable_dialog("", str(value)))], event=event)
+            tree.bind("<Button-3>", cell_menu)
         else:
-            text_area(self.response, view.text, wrap="word" if view.mode == "text" else "none")
+            content = ("\n".join(view.text[i:i+76] for i in range(0, len(view.text), 76))
+                       if view.mode == "base64" else view.text)
+            widget = self.search_target = text_area(self.response, content, wrap="word" if view.mode == "text" else "none")
+            widget.configure(exportselection=False)
+            widget.bind("<Button-3>", self.selected_value_menu)
+            widget.bind("<Shift-F10>", self.selected_value_menu)
+
+    def find_in_response(self, event=None):
+        target = self.search_target
+        if target is None or not target.winfo_exists():
+            return
+        if self.response_search and self.response_search.bar.winfo_exists():
+            self.response_search.input.focus_set()
+            self.response_search.input.selection_range(0, "end")
+        else:
+            self.response_search = ResponseSearch(self.response, target)
+        return "break"
+
+    def close_response_search(self, event=None):
+        if self.response_search and self.response_search.bar.winfo_exists():
+            return self.response_search.close()
+
+    def selected_value_menu(self, event):
+        widget = event.widget
+        selection = widget.tag_ranges("sel")
+        if not selection:
+            return
+        value = widget.get(*selection)
+        prefix = widget.get(f"{selection[0]} linestart", selection[0])
+        key = re.search(r'"([^"\\]+)"\s*:\s*"?$', prefix)
+        name = re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", key[1]).lower() if key else ""
+        if key and value.startswith('"') and value.endswith('"'):
+            try:
+                decoded = json.loads(value)
+                if isinstance(decoded, str):
+                    value = decoded
+            except ValueError:
+                pass
+        self.menu([("Copiar seleção", lambda: widget.event_generate("<<Copy>>")),
+                   ("Salvar no ambiente…", lambda: self.variable_dialog(name, value))], event=event)
+        return "break"
+
+    def variable_dialog(self, name, selected_value=None):
+        path = self.path
+        env = find_env(self.state, env_for(self.state, path)[0])
+        env_name = env["name"] if env else fresh_name("Local", self.state["environments"])
+        editing = selected_value is None
+        existing = next((v for v in (env or {}).get("variables", []) if v["key"].strip() == name), {})
+        win = modal(self.root, "Editar variável" if editing else "Salvar no ambiente")
+        area = frame(win, padx=18, pady=14)
+        area.pack(fill="both", expand=True)
+        label(area, f"Ambiente · {env_name}", 13, bold=True).pack(anchor="w")
+        if not env:
+            label(area, "Este ambiente será criado e vinculado à requisição.", 9, Theme.muted).pack(anchor="w")
+        draft = dict(key=name, value=existing.get("value", "") if editing else selected_value)
+        label(area, "Nome da variável", 9, Theme.muted).pack(anchor="w", pady=(8, 2))
+        key = entry(area, draft, "key", lambda: None)
+        key.pack(fill="x")
+        if editing:
+            key.state(["readonly"])
+        label(area, "Valor", 9, Theme.muted).pack(anchor="w", pady=(7, 2))
+        sensitive = existing.get("secret", False) or bool(SECRET_NAME.search(name))
+        secret = tk.BooleanVar(win, sensitive or (not editing and not selected_value.isdecimal()))
+        value = entry(area, draft, "value", lambda: None, show="•" if secret.get() else "")
+        value.pack(fill="x")
+        ttk.Checkbutton(area, text="Variável secreta", variable=secret,
+                        command=lambda: value.configure(show="•" if secret.get() else "")).pack(anchor="w", pady=5)
+        feedback = label(area, "", 9, Theme.danger)
+        feedback.pack(anchor="w")
+        def apply():
+            key_name = draft["key"].strip()
+            if not key_name or re.search(r"[{}\r\n]", key_name):
+                feedback.configure(text="Informe um nome sem chaves ou quebras de linha.")
+                key.focus_set()
+                return
+            target = env
+            if target is None:
+                target = dict(id=uid(), name=env_name, variables=[])
+                self.state["environments"].append(target)
+                path[-1]["env"] = target["id"]
+            current = next((v for v in target["variables"] if v["key"].strip() == key_name), None)
+            if current is not None and current["value"] and current["value"] != draft["value"]:
+                if not messagebox.askyesno("Substituir valor", f'Atualizar “{key_name}” em “{env_name}”?', parent=win):
+                    return
+            if current is None:
+                current = {}
+                target["variables"].append(current)
+            current.update(key=key_name, value=draft["value"], secret=secret.get())
+            self.changed()
+            win.destroy()
+            self.refresh_default()
+            if editing:
+                self.replies.pop(path[-1]["id"], None)
+                self.draw_response()
+            if self.page == "env":
+                self.draw_editor()
+        foot = frame(area)
+        foot.pack(fill="x")
+        button(foot, "Salvar", apply, "Primary.TButton").pack(side="right")
+        button(foot, "Cancelar", win.destroy, "Quiet.TButton").pack(side="right", padx=5)
+        for field_widget in (key, value):
+            field_widget.bind("<Return>", lambda _: apply())
+        place_window(win, self.root, 430, 285)
+        (value if editing or name else key).focus_set()
 
     def export_selected(self):
         if self.path:

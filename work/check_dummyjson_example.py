@@ -6,11 +6,14 @@ import sys
 import tempfile
 import time
 import tkinter as tk
+from tkinter import ttk
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "outputs"))
 import rota
+from check_request_tools import click, widgets
 
 
 def check_product_response(request, reply):
@@ -107,7 +110,21 @@ def check_auth(app, paths, variables, live):
         if name in (LOGIN, REFRESH):
             for var, key in ((access, "accessToken"), (refresh, "refreshToken")):
                 assert isinstance(data[key], str) and data[key]
-                var["value"] = data[key]
+                # Exercita a seleção do valor real sem enviar o token ao clipboard ou ao log.
+                text = app.search_target
+                field_pos = text.search(json.dumps(key), "1.0")
+                start = text.search(data[key], field_pos, stopindex="end")
+                assert start
+                text.tag_remove("sel", "1.0", "end")
+                text.tag_add("sel", start, f"{start}+{len(data[key])}c")
+                with patch.object(app, "menu") as menu:
+                    app.selected_value_menu(SimpleNamespace(widget=text))
+                    dict(menu.call_args.args[0])["Salvar no ambiente…"]()
+                dialog = app.root.grab_current()
+                assert widgets(dialog, ttk.Entry)[0].get() == var["key"]
+                with patch.object(rota.messagebox, "askyesno", return_value=True):
+                    click(dialog, "Salvar")
+                assert var["value"] == data[key] and var["secret"]
         if expected >= 400:
             assert data["message"] and "accessToken" not in data and "refreshToken" not in data
 

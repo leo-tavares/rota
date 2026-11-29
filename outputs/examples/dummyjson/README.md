@@ -28,8 +28,8 @@ Para mudar os valores usados por várias requisições, abra **Gerenciar** na ba
 Na pasta **Autenticação**, execute o fluxo com a conta pública `emilys`, fornecida pelo DummyJSON. Se você já importou uma versão anterior da coleção, importe o JSON atualizado e abra a nova cópia. [Documentação de autenticação](https://dummyjson.com/docs/auth)
 
 1. Envie **Entrar com a conta de demonstração** (`POST /auth/login`). A resposta `200` contém `accessToken` e `refreshToken`.
-2. Na aba **Ambiente** da requisição, confira o nome do ambiente herdado. Abra **Gerenciar ambientes**, selecione esse nome e copie os valores de `accessToken` e `refreshToken`, sem as aspas, para `access_token` e `refresh_token`, respectivamente. Clique em **Concluir**.
+2. No JSON da resposta, selecione o valor completo de `accessToken`, clique com o botão direito e escolha **Salvar no ambiente**. Confira o nome `access_token` e clique em **Salvar**. Repita com `refreshToken` e `refresh_token`. Os dois tokens ficam marcados como secretos.
 3. Envie **Consultar meu perfil** (`GET /auth/me`). A pasta fornece o Bearer token automaticamente. Confira `200` e `username` igual a `emilys`.
-4. Envie **Renovar a sessão** (`POST /auth/refresh`). Use os dois valores da resposta `200` para atualizar as mesmas variáveis no ambiente. Repita **Consultar meu perfil** para verificar o acesso após a renovação.
+4. Envie **Renovar a sessão** (`POST /auth/refresh`). Salve os dois tokens da resposta `200` sobre as mesmas variáveis e repita **Consultar meu perfil** para verificar o acesso após a renovação.
 
 Os dois exemplos de erro podem ser executados a qualquer momento. **Entrar com senha incorreta** retorna `400`. **Consultar perfil sem token** retorna `401`, inclusive após um login válido.
