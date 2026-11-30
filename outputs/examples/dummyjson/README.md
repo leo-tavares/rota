@@ -29,7 +29,7 @@ Na pasta **Autenticação**, execute o fluxo com a conta pública `emilys`, forn
 
 1. Envie **Entrar com a conta de demonstração** (`POST /auth/login`). A resposta `200` contém `accessToken` e `refreshToken`.
 2. No JSON da resposta, selecione o valor completo de `accessToken`, clique com o botão direito e escolha **Salvar no ambiente**. Confira o nome `access_token` e clique em **Salvar**. Repita com `refreshToken` e `refresh_token`. Os dois tokens ficam marcados como secretos.
-3. Envie **Consultar meu perfil** (`GET /auth/me`). A pasta fornece o Bearer token automaticamente. Confira `200` e `username` igual a `emilys`.
+3. Envie **Consultar meu perfil** (`GET /auth/me`). Quando o Rota pedir autorização para usar o Bearer token, confira se a origem é `https://dummyjson.com:443` e escolha **Autorizar esta origem**. Confira `200` e `username` igual a `emilys`.
 4. Envie **Renovar a sessão** (`POST /auth/refresh`). Salve os dois tokens da resposta `200` sobre as mesmas variáveis e repita **Consultar meu perfil** para verificar o acesso após a renovação.
 
 Os dois exemplos de erro podem ser executados a qualquer momento. **Entrar com senha incorreta** retorna `400`. **Consultar perfil sem token** retorna `401`, inclusive após um login válido.

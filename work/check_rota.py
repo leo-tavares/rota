@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE / "outputs"))
 import rota as r
+from check_request_tools import prepare_authorized
 
 
 class Echo(BaseHTTPRequestHandler):
@@ -154,10 +155,11 @@ def check_proxy(temp, http, https):
         n.update(method="POST", url=f"http://127.0.0.1:{http.server_port}/proxy?q=1",
                  body_kind="text", body="Rota", auth={"mode":"bearer", "token":"api-test"})
         settings = state["proxy"] = dict(r.PROXY_DEFAULTS, enabled=True, host="127.0.0.1",
-                port=str(proxy.server_port), authenticate=True, username="a", password="b")
+                port=str(proxy.server_port), authenticate=True, username="a", password="b",
+                allow_plain_auth=True)
 
         def run():
-            return r.perform(r.prepare(state, path), r.Job())
+            return r.perform(prepare_authorized(state, path), r.Job())
 
         body = json.loads(run().data)
         assert body["url"] == "/proxy?q=1" and body["body"] == b"Rota".hex()
@@ -220,7 +222,7 @@ def core(temp, http, https):
                    url="{{base_url}}/saúde?x=1#fragment")
 
     def run():
-        reply = r.perform(r.prepare(s, path), r.Job())
+        reply = r.perform(prepare_authorized(s, path), r.Job())
         assert not reply.error, reply
         return reply
 
@@ -266,7 +268,7 @@ def core(temp, http, https):
         if url == "/gzip":
             assert json.loads(r.render_body(rep))["url"] == url
     request["url"] = f"https://127.0.0.1:{https.server_port}/tls"
-    assert "CERTIFICATE_VERIFY_FAILED" in r.perform(r.prepare(s, path), r.Job()).error
+    assert "CERTIFICATE_VERIFY_FAILED" in r.perform(prepare_authorized(s, path), r.Job()).error
     with patch.dict(os.environ, {"SSL_CERT_FILE":str(temp/"cert.pem")}):
         assert json.loads(run().data)["url"] == "/tls"
     request["url"] = "{{base_url}}/health"
@@ -280,7 +282,7 @@ def core(temp, http, https):
         dest = r.initial_state()
         r.import_package(dest, complete, r.path_for(dest, dest["selected"]))
         dest_request = [p for n, p in r.walk(dest["roots"]) if n["kind"] == "request"][-1]
-        compiled = r.prepare(dest, dest_request)
+        compiled = prepare_authorized(dest, dest_request)
         assert compiled.port == http.server_port and ("Authorization", "Bearer sample-value") in compiled.headers
         assert dest_request[-1]["id"] != request["id"] and dest_request[-1]["file"] == ""
         assert len(dest["environments"]) == 2 and dest["environments"][-1]["name"] == "Local (2)"
@@ -295,6 +297,26 @@ def core(temp, http, https):
     require_error(lambda: r.Variables(env).expand("{{loop}}"), "circular")
     require_error(lambda: r.Variables(env).expand("{{missing}}"), "ausente")
     print("OK coleções, subpastas, herança, portabilidade, sigilo, colisões e importação atômica")
+
+
+def check_auth_boundary(temp, http, https):
+    state = r.initial_state()
+    path = r.path_for(state, state["selected"])
+    collection, request = path
+    collection["auth"] = dict(mode="bearer", token="fixture-local")
+    request["url"] = f"http://127.0.0.1:{http.server_port}/first"
+    first = prepare_authorized(state, path)
+    assert json.loads(r.perform(first, r.Job()).data)["auth"] == "Bearer fixture-local"
+    request["url"] = f"http://127.0.0.1:{http.server_port}/other"
+    assert r.prepare(state, path).target == "/other"
+    request["url"] = f"https://127.0.0.1:{https.server_port}/second"
+    require_error(lambda: r.prepare(state, path), "Autorize")
+    without = r.prepare(state, path, with_auth=False)
+    with patch.dict(os.environ, {"SSL_CERT_FILE": str(temp/"cert.pem")}):
+        reply = r.perform(without, r.Job())
+    assert reply.status == 200 and json.loads(reply.data)["auth"] is None
+    require_error(lambda: r.prepare(state, path), "Autorize")
+    print("OK credencial autorizada por origem e envio opcional sem credencial")
 
 
 def ui(temp, http):
@@ -318,6 +340,7 @@ def ui(temp, http):
     assert "proxy" not in app.state
     dialog = app.open_proxy()
     dialog.values["enabled"].set(True)
+    dialog.values["scheme"].set("http")
     dialog.values["authenticate"].set(True)
     dialog.update_form()
     dialog.values["host"].set("localhost")
@@ -325,10 +348,17 @@ def ui(temp, http):
     dialog.values["password"].set("local-proxy-test-password")
     assert dialog.entries["password"].cget("show") == "•"
     dialog.apply()
+    assert dialog.error.winfo_ismapped() and "proxy" not in app.state
+    dialog.values["allow_plain_auth"].set(True)
+    dialog.apply()
     assert app.proxy_button.cget("text") == "Proxy ativo"
     assert "local-proxy-test-password" not in store.path.read_text()
     dialog = app.open_proxy()
     assert dialog.values["host"].get() == "localhost"
+    assert dialog.values["allow_plain_auth"].get()
+    dialog.values["host"].set("proxy.example.test")
+    assert not dialog.values["allow_plain_auth"].get()
+    dialog.values["host"].set("localhost")
     dialog.values["enabled"].set(False)
     dialog.apply()
     assert app.proxy_button.cget("text") == "Proxy desativado"
@@ -451,6 +481,7 @@ with tempfile.TemporaryDirectory(dir=BASE/"work") as tmp:
     http, https = start(False,temp), start(True,temp)
     try:
         core(temp, http, https)
+        check_auth_boundary(temp, http, https)
         check_proxy(temp, http, https)
         ui(temp, http)
     finally:

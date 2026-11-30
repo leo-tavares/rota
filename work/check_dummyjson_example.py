@@ -13,7 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "outputs"))
 import rota
-from check_request_tools import click, widgets
+from check_request_tools import click, prepare_authorized, widgets
 
 
 def check_product_response(request, reply):
@@ -81,7 +81,7 @@ def check_auth(app, paths, variables, live):
     for name in (LOGIN, PROFILE, REFRESH, PROFILE, BAD_PASSWORD, ANONYMOUS):
         method, target, expected = AUTH_CASES[name]
         app.select(paths[name][-1]["id"])
-        request = rota.prepare(app.state, app.path)
+        request = prepare_authorized(app.state, app.path)
         assert (request.method, request.target) == (method, target)
         assert (request.scheme, request.host, request.port) == ("https", "dummyjson.com", None)
         headers = {key.lower(): value for key, value in request.headers}

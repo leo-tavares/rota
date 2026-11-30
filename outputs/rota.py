@@ -10,6 +10,7 @@ import base64
 import codecs
 import copy
 import csv
+import hashlib
 import http.client
 import ipaddress
 import io
@@ -31,7 +32,7 @@ from dataclasses import dataclass, field
 from email.message import Message
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, unquote_plus, urlencode, urlsplit
 from xml.parsers import expat
 
 
@@ -144,10 +145,12 @@ def env_for(state, path):
 
 
 def auth_for(path):
-    for item in reversed(path):
-        if item["auth"]["mode"] != "inherit":
-            return item["auth"], item["name"]
-    return {"mode": "none"}, "espaço de trabalho"
+    source = auth_source(path)
+    return (source["auth"], source["name"]) if source else ({"mode": "none"}, "espaço de trabalho")
+
+
+def auth_source(path):
+    return next((item for item in reversed(path) if item["auth"]["mode"] != "inherit"), None)
 
 
 def find_env(state, env_id):
@@ -184,6 +187,12 @@ def validate(state, fragment=False):
     need(isinstance(state, dict) and state.get("version") == 1, "Versão de arquivo incompatível.")
     if not fragment and "proxy" in state:
         configured_proxy(state["proxy"])
+    if not fragment and "auth_origins" in state:
+        permits = state["auth_origins"]
+        need(isinstance(permits, dict) and all(
+            isinstance(origins, list) and all(is_text(origin) for origin in origins)
+            for origins in permits.values()
+        ), "Autorizações de destino inválidas.")
     roots, envs = state.get("roots"), state.get("environments")
     need(isinstance(roots, list) and isinstance(envs, list), "Estrutura de arquivo inválida.")
     ids = set()
@@ -313,7 +322,192 @@ class Workspace:
         self.lock.close()
 
 
-def share_package(state, *, path=(), environment=None, secrets=False):
+EXPORT_SECRET_KEY = re.compile(
+    r"^(?:pwd|passphrase|session[_-]?id|signature|x-amz-signature|private[_-]?key|x[-_]auth)$", re.I
+)
+EXPORT_JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|\{\{[^{}]+?\}\}|[{}\[\],:]|[^\s{}\[\],:"]+')
+
+
+def export_secret_key(key):
+    return bool(SECRET_NAME.search(key) or EXPORT_SECRET_KEY.fullmatch(key.strip()))
+
+
+def redact_export(package, omitted):
+    """Redige apenas o pacote de saída, incluindo variáveis que alimentam campos secretos."""
+    environments = {env["id"]: env for env in package["environments"]}
+    variable_sets = {}
+    for key, env in environments.items():
+        try:
+            variable_sets[key] = Variables(env)
+        except ValueError:
+            # A exportação é possível com variáveis duplicadas. Chaves dinâmicas ficam sem valor literal.
+            pass
+    secret_names = {key: set() for key in environments}
+
+    def record(section, key):
+        detail = " ".join(key.split())[:55]
+        omitted.add(f"{section} · {detail}" if detail else section)
+
+    def sensitive(eid, key):
+        if export_secret_key(key):
+            return True
+        if VARIABLE.search(key):
+            try:
+                return export_secret_key(variable_sets[eid].expand(key))
+            except (KeyError, ValueError):
+                return True
+        return False
+
+    def add_references(eid, value):
+        if eid in secret_names:
+            secret_names[eid].update(match[1].strip() for match in VARIABLE.finditer(value))
+
+    def remove_value(eid, value, section, key, *, auth_header=False):
+        add_references(eid, value)
+        reference = re.sub(r"(?i)^(?:bearer|basic)\s+", "", value, count=1) if auth_header else value
+        if value and not VARIABLE.fullmatch(reference.strip()):
+            record(section, key)
+            return ""
+        return value
+
+    def redact_query(eid, query, section):
+        fields = re.split(r"([&;])", query)
+        for index in range(0, len(fields), 2):
+            raw_key, equal, raw_value = fields[index].partition("=")
+            if equal:
+                key = unquote_plus(raw_key)
+                if sensitive(eid, key):
+                    value = unquote_plus(raw_value)
+                    if remove_value(eid, value, section, key) != value:
+                        fields[index] = raw_key + equal
+        return "".join(fields)
+
+    def redact_url(eid, url):
+        authority = re.match(r"^\s*(?:[a-z][a-z0-9+.-]*:|\{\{[^{}]+\}\}:)?//([^/?#]*)", url, re.I)
+        if authority and "@" in authority[1]:
+            userinfo, _, host = authority[1].rpartition("@")
+            for part in userinfo.split(":", 1):
+                remove_value(eid, unquote_plus(part), "URL", "usuário e senha")
+            url = url[:authority.start(1)] + host + url[authority.end(1):]
+            record("URL", "usuário e senha")
+        base, fragment_sep, fragment = url.partition("#")
+        path, query_sep, query = base.partition("?")
+        return (path + query_sep + redact_query(eid, query, "URL")
+                + fragment_sep + redact_query(eid, fragment, "Fragmento da URL"))
+
+    def redact_json_body(eid, body):
+        if not body.strip():
+            return body
+        tokens = list(EXPORT_JSON_TOKEN.finditer(body))
+        try:
+            # O editor permite referências fora de aspas. O esqueleto valida a estrutura sem expandir segredos.
+            skeleton = EXPORT_JSON_TOKEN.sub(lambda token: "null" if VARIABLE.fullmatch(token[0]) else token[0], body)
+            json.loads(skeleton, parse_int=str, parse_float=str)
+        except (ValueError, RecursionError):
+            record("Corpo JSON", "conteúdo não analisável")
+            return ""
+        chunks, end, i = [], 0, 0
+        while i + 2 < len(tokens):
+            key_match, separator, value_start = tokens[i:i+3]
+            token = key_match[0]
+            if not token.startswith('"') or separator[0] != ":":
+                i += 1
+                continue
+            key = json.loads(token)
+            if not sensitive(eid, key):
+                i += 2
+                continue
+            first = i + 2
+            last = first
+            level = 0
+            if value_start[0] in ("[", "{"):
+                for last in range(first, len(tokens)):
+                    part = tokens[last][0]
+                    level += (part in ("[", "{")) - (part in ("]", "}"))
+                    if level == 0:
+                        break
+            start, stop = value_start.start(), tokens[last].end()
+            raw = body[start:stop]
+            value = json.loads(raw) if raw.startswith('"') else raw
+            if value != "null" or raw.startswith('"'):
+                if remove_value(eid, value, "Corpo JSON", key) != value:
+                    chunks.extend((body[end:start], '""'))
+                    end = stop
+            i = last + 1
+        return "".join((*chunks, body[end:])) if chunks else body
+
+    for node, path in walk(package["roots"]):
+        if node["kind"] == "request":
+            eid, _ = env_for(package, path)
+            effective, _ = auth_for(path)
+            for key in ("password", "token"):
+                add_references(eid, effective.get(key, ""))
+
+    sections = {"params": "Parâmetros", "headers": "Cabeçalhos", "form": "Formulário"}
+    for node, path in walk(package["roots"]):
+        eid, _ = env_for(package, path)
+        auth = node["auth"]
+        for key in ("password", "token"):
+            if key in auth:
+                auth[key] = remove_value(eid, auth[key], "Autenticação", key)
+        if node["kind"] != "request":
+            continue
+        node["url"] = redact_url(eid, node["url"])
+        for kind, section in sections.items():
+            for item in node[kind]:
+                if sensitive(eid, item["key"]):
+                    item["value"] = remove_value(eid, item["value"], section, item["key"],
+                                                 auth_header=kind == "headers")
+        if exported_json_body(node):
+            node["body"] = redact_json_body(eid, node["body"])
+
+    for eid, env in environments.items():
+        rows = env["variables"]
+        # Um URL-base também pode conter credenciais ou parâmetros sensíveis.
+        names = secret_names[eid]
+        names.update(item["key"].strip() for item in rows if item["secret"] or sensitive(eid, item["key"]))
+        for item in rows:
+            value = item["value"].lstrip()
+            if re.match(r"^https?://", value, re.I):
+                item["value"] = redact_url(eid, value)
+            elif value.startswith(("{", "[")) and not value.startswith("{{"):
+                # Variáveis também podem guardar um corpo JSON inteiro.
+                try:
+                    json.loads(value, parse_int=str, parse_float=str)
+                except (ValueError, RecursionError):
+                    continue
+                item["value"] = redact_json_body(eid, item["value"])
+        variables = {}
+        for item in rows:
+            variables.setdefault(item["key"].strip(), []).append(item)
+        pending = list(names)
+        while pending:
+            key = pending.pop()
+            for item in variables.get(key, ()):
+                for match in VARIABLE.finditer(item["value"]):
+                    alias = match[1].strip()
+                    if alias not in names:
+                        names.add(alias)
+                        pending.append(alias)
+        for item in rows:
+            if item["key"].strip() in names:
+                item["secret"] = True
+                if item["value"]:
+                    item["value"] = ""
+                    record("Ambiente", item["key"])
+
+
+def exported_json_body(node):
+    if node["body_kind"] == "json":
+        return True
+    return node["body_kind"] == "text" and any(
+        item["enabled"] and item["key"].strip().lower() == "content-type"
+        and item["value"].partition(";")[0].strip().lower().endswith(("/json", "+json"))
+        for item in node["headers"]
+    )
+
+
+def share_package(state, *, path=(), environment=None, secrets=False, omitted=None):
     """Congela a herança externa à seleção e inclui os ambientes referenciados."""
     roots = []
     if environment is not None:
@@ -330,20 +524,10 @@ def share_package(state, *, path=(), environment=None, secrets=False):
     for n, _ in walk(roots):
         if n["kind"] == "request":
             n["file"] = ""  # Caminhos locais e conteúdo de arquivos não são portáveis.
-        if not secrets:
-            for k in ("password", "token"):
-                if k in n["auth"] and not VARIABLE.fullmatch(n["auth"][k]):
-                    n["auth"][k] = ""
-            for group in ("params", "headers", "form"):
-                for r in n.get(group, []):
-                    if SECRET_NAME.search(r["key"]) and not VARIABLE.fullmatch(r["value"]):
-                        r["value"] = ""
+    package = dict(format=FORMAT, version=1, roots=roots, environments=envs, default_env="none")
     if not secrets:
-        for e in envs:
-            for r in e["variables"]:
-                if r["secret"] or SECRET_NAME.search(r["key"]):
-                    r["value"] = ""
-    return dict(format=FORMAT, version=1, roots=roots, environments=envs, default_env="none")
+        redact_export(package, omitted if omitted is not None else set())
+    return package
 
 
 def import_package(state, package, parent_path=()):
@@ -435,7 +619,9 @@ class Variables:
 
 
 PROXY_DEFAULTS = {"enabled": False, "host": "", "port": "8080", "authenticate": False,
-                  "username": "", "password": "", "bypass": ""}
+                  "username": "", "password": "", "bypass": "",
+                  "scheme": "http", "allow_plain_auth": False}
+PLAIN_PROXY_MESSAGE = "O proxy usa HTTP. Autorize o envio da senha sem criptografia ou escolha HTTPS em Proxy."
 
 
 class ProxyInputError(ValueError):
@@ -464,6 +650,12 @@ class Proxy:
     port: int
     authorization: str = field(repr=False)
     bypass: tuple
+    scheme: str = "http"
+    allow_plain_auth: bool = False
+
+    def check_auth(self):
+        if self.scheme == "http" and self.authorization and not self.allow_plain_auth:
+            raise ProxyInputError("allow_plain_auth", PLAIN_PROXY_MESSAGE)
 
     def bypasses(self, host):
         host = host.rstrip(".").lower()
@@ -474,10 +666,15 @@ class Proxy:
 
 
 def configured_proxy(settings):
-    need(isinstance(settings, dict) and all(isinstance(settings.get(k), type(v))
+    need(isinstance(settings, dict), "Configuração de proxy inválida.")
+    settings = {"scheme": "http", "allow_plain_auth": False, **settings}
+    need(all(isinstance(settings.get(k), type(v))
          for k, v in PROXY_DEFAULTS.items()), "Configuração de proxy inválida.")
     if not settings["enabled"]:
         return None
+    scheme = settings["scheme"]
+    if scheme not in ("http", "https"):
+        raise ProxyInputError("scheme", "Escolha HTTP ou HTTPS para a conexão com o proxy.")
     try:
         host = proxy_hostname(settings["host"].strip())
     except (UnicodeError, ValueError):
@@ -502,7 +699,7 @@ def configured_proxy(settings):
             raise ProxyInputError("username", "Informe um usuário sem dois-pontos.")
         pair = (user + ":" + settings["password"]).encode("utf-8")
         auth = "Basic " + base64.b64encode(pair).decode("ascii")
-    return Proxy(host, int(port), auth, tuple(patterns))
+    return Proxy(host, int(port), auth, tuple(patterns), scheme, settings["allow_plain_auth"])
 
 
 @dataclass
@@ -518,9 +715,51 @@ class Prepared:
     proxy: Proxy | None = None
 
 
-def prepare(state, path):
+def origin_for(scheme, host, port):
+    if ":" in host:
+        host = f"[{ipaddress.IPv6Address(host)}]"
+    else:
+        host = host.encode("idna").decode("ascii").lower()
+        need(re.fullmatch(r"[a-z0-9._-]+", host), "Informe um host válido para autorizar a credencial.")
+    return f"{scheme}://{host}:{port if port is not None else (443 if scheme == 'https' else 80)}"
+
+
+class AuthOriginRequired(ValueError):
+    def __init__(self, origin, source, scope):
+        self.origin = origin
+        self.source = source
+        self.scope = scope
+        super().__init__(f"Autorize o envio da credencial para {origin}.")
+
+
+def allow_auth_origin(state, approval):
+    origins = state.setdefault("auth_origins", {}).setdefault(approval.scope, [])
+    if approval.origin not in origins:
+        origins.append(approval.origin)
+
+
+def require_auth_origin(state, source, env_id, scheme, host, port, authority):
+    mode = source["auth"]["mode"]
+    keys = ("token",) if mode == "bearer" else ("username", "password")
+    values = [source["auth"].get(key, "") for key in keys]
+    environment = env_id if any(VARIABLE.search(value) for value in values) else None
+    binding = json.dumps([source["id"], mode, values, environment], separators=(",", ":")).encode()
+    scope = hashlib.sha256(binding).hexdigest()
+    origin = origin_for(scheme, host, port)
+    for value in authority:
+        if not re.fullmatch(r"(?:\[[^\]]+\]|[^/:?#@\s\\]+)(?::[0-9]+)?", value):
+            raise ValueError("Use um cabeçalho Host compatível com a URL para enviar a credencial.")
+        parsed = urlsplit(f"{scheme}://{value}")
+        need(parsed.hostname and origin_for(scheme, parsed.hostname, parsed.port) == origin,
+             "A origem indicada por Host ou CONNECT difere da URL. Ajuste o destino para enviar a credencial.")
+    if origin not in state.get("auth_origins", {}).get(scope, ()):
+        raise AuthOriginRequired(origin, source["name"], scope)
+
+
+def prepare(state, path, *, with_auth=True):
     n = path[-1]
-    variables = Variables(find_env(state, env_for(state, path)[0]))
+    env_id = env_for(state, path)[0]
+    variables = Variables(find_env(state, env_id))
     expand = variables.expand
     method = n["method"].strip()
     need(TOKEN.fullmatch(method), "Informe um método HTTP válido.")
@@ -553,8 +792,11 @@ def prepare(state, path):
              and 0 < int(target.rsplit(":", 1)[1]) <= 65535, "Destino CONNECT inválido. Use host:porta.")
     headers = pairs("headers")
     names = {k.lower() for k, _ in headers}
-    auth, _ = auth_for(path)
-    if "authorization" not in names:
+    source = auth_source(path)
+    generated_auth = (with_auth and "authorization" not in names and source is not None
+                      and source["auth"]["mode"] in ("bearer", "basic"))
+    if generated_auth:
+        auth = source["auth"]
         if auth["mode"] == "bearer":
             token = expand(auth.get("token", ""))
             need(token.strip(), "Preencha o token Bearer na configuração de autenticação.")
@@ -604,6 +846,13 @@ def prepare(state, path):
         raise ValueError("Use a autenticação em Proxy e remova o cabeçalho Proxy-Authorization da requisição.")
     if proxy and proxy.bypasses(host):
         proxy = None
+    if proxy:
+        proxy.check_auth()
+    if generated_auth:
+        authority = [v for k, v in headers if k.lower() == "host"]
+        if method == "CONNECT":
+            authority.append(target)
+        require_auth_origin(state, source, env_id, parts.scheme, host, port, authority)
     return Prepared(method, parts.scheme, host, port, target, headers, body, file, proxy)
 
 
@@ -618,16 +867,18 @@ class Reply:
     error: str = ""
     variable: str | None = None
     position: int | None = None
+    configure_proxy: bool = False
 
 
 class Job:
     def __init__(self):
         self.cancelled = threading.Event()
         self.connection = None
+        self.transport = None
 
     def cancel(self):
         self.cancelled.set()
-        sock = getattr(self.connection, "sock", None)
+        sock = self.transport or getattr(self.connection, "sock", None)
         if sock:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
@@ -639,13 +890,117 @@ class Job:
             raise ValueError("Requisição cancelada.")
 
 
+class TunnelTLS:
+    """Aplica TLS da API ao fluxo já criptografado com o proxy."""
+    def __init__(self, transport, hostname):
+        self.transport = transport
+        self.incoming, self.outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+        context = ssl.create_default_context()
+        self.tls = context.wrap_bio(self.incoming, self.outgoing, server_hostname=hostname)
+        self.closed = False
+        self.readers = 0
+
+    def flush(self):
+        while self.outgoing.pending:
+            self.transport.sendall(self.outgoing.read())
+
+    def exchange(self, operation, *args):
+        while True:
+            try:
+                result = operation(*args)
+            except ssl.SSLWantReadError:
+                self.flush()
+                data = self.transport.recv(65536)
+                if data:
+                    self.incoming.write(data)
+                elif not self.incoming.eof:
+                    self.incoming.write_eof()
+                else:
+                    raise ssl.SSLEOFError("O túnel TLS foi encerrado.")
+            except ssl.SSLWantWriteError:
+                self.flush()
+            else:
+                self.flush()
+                return result
+
+    def handshake(self):
+        self.exchange(self.tls.do_handshake)
+
+    def recv_into(self, buffer):
+        try:
+            return self.exchange(self.tls.read, len(buffer), buffer)
+        except (ssl.SSLZeroReturnError, ssl.SSLEOFError):
+            # Equivalente à leitura de um SSLSocket. O HTTP verifica o tamanho do corpo.
+            return 0
+
+    def sendall(self, data):
+        remaining = memoryview(data)
+        while remaining:
+            written = self.exchange(self.tls.write, remaining[:16384])
+            remaining = remaining[written:]
+
+    def makefile(self, mode):
+        # HTTPConnection pode fechar o socket enquanto HTTPResponse lê o corpo.
+        reader = socket.SocketIO(self, mode)
+        self.readers += 1
+        return io.BufferedReader(reader)
+
+    def fileno(self):
+        return self.transport.fileno()
+
+    def _decref_socketios(self):
+        self.readers -= 1
+        if self.closed and not self.readers:
+            self.transport.close()
+
+    def close(self):
+        self.closed = True
+        if not self.readers:
+            self.transport.close()
+
+
+class HTTPSProxyConnection(http.client.HTTPConnection):
+    def __init__(self, proxy, *, target_tls, job):
+        super().__init__(proxy.host, proxy.port, timeout=HTTP_TIMEOUT)
+        self.default_port = 443 if target_tls else 80
+        self.target_tls = target_tls
+        self.job = job
+
+    def connect(self):
+        raw = socket.create_connection((self.host, self.port), self.timeout)
+        self.sock = self.job.transport = raw
+        self.job.check()
+        try:
+            context = ssl.create_default_context()
+            self.sock = self.job.transport = context.wrap_socket(
+                raw, server_hostname=self.host, do_handshake_on_connect=False)
+            self.job.check()
+            self.sock.do_handshake()
+        except ssl.SSLCertVerificationError as exc:
+            raise OSError(f"Certificado do proxy HTTPS inválido. {exc}") from exc
+        self.job.check()
+        if self._tunnel_host:
+            self._tunnel()
+        if self.target_tls:
+            self.job.check()
+            self.sock = TunnelTLS(self.sock, self._tunnel_host)
+            try:
+                self.sock.handshake()
+            except ssl.SSLCertVerificationError as exc:
+                raise OSError(f"Certificado da API inválido. {exc}") from exc
+
+
 def perform(req, job):
     start = time.perf_counter()
     conn = None
     upload = None
     try:
+        if req.proxy:
+            req.proxy.check_auth()
         endpoint = (req.proxy.host, req.proxy.port) if req.proxy else (req.host, req.port)
-        if req.scheme == "https":
+        if req.proxy and req.proxy.scheme == "https":
+            conn = HTTPSProxyConnection(req.proxy, target_tls=req.scheme == "https", job=job)
+        elif req.scheme == "https":
             conn = http.client.HTTPSConnection(*endpoint, timeout=HTTP_TIMEOUT,
                                                 context=ssl.create_default_context())
         else:
@@ -710,6 +1065,7 @@ def perform(req, job):
             upload.close()
         if conn:
             conn.close()
+        job.transport = None
 
 
 @dataclass
@@ -2129,12 +2485,25 @@ class App:
             self.draw_response()
             return
         try:
-            prepared = prepare(self.state, self.path)
+            try:
+                prepared = prepare(self.state, self.path)
+            except AuthOriginRequired as exc:
+                decision = self.confirm_auth_origin(exc)
+                if not decision:
+                    return
+                if decision == "allow":
+                    allow_auth_origin(self.state, exc)
+                    self.changed()
+                prepared = prepare(self.state, self.path, with_auth=decision == "allow")
         except RequestInputError as exc:
             self.remember(key, Reply(error=str(exc), variable=exc.variable, position=exc.position))
             self.draw_response()
             if exc.position is not None:
                 self.focus_body(exc.position)
+            return
+        except ProxyInputError as exc:
+            self.remember(key, Reply(error=str(exc), configure_proxy=True))
+            self.draw_response()
             return
         except (ValueError, OSError, UnicodeError) as exc:
             self.remember(key, Reply(error=str(exc)))
@@ -2145,6 +2514,42 @@ class App:
             self.events.put((key, job, perform(prepared, job)))
         threading.Thread(target=run, daemon=True, name="rota-http").start()
         self.draw_response()
+
+    def confirm_auth_origin(self, approval):
+        win = modal(self.root, "Autorizar destino")
+        area = frame(win, padx=22, pady=17)
+        area.pack(fill="both", expand=True)
+        label(area, "Autorizar destino", 15, bold=True).pack(anchor="w")
+        label(area, f'Permitir que “{approval.source}” use a credencial nesta origem?',
+              10, Theme.muted, wraplength=450, justify="left").pack(anchor="w", pady=(6, 8))
+        origin = ttk.Entry(area, font=(Theme.mono, 10))
+        origin.insert(0, approval.origin)
+        origin.state(["readonly"])
+        origin.pack(fill="x")
+        label(area, "A autorização fica salva neste espaço de trabalho.", 9, Theme.muted,
+              wraplength=450, justify="left").pack(anchor="w", pady=(7, 0))
+        if approval.origin.startswith("http://"):
+            label(area, "Esta conexão HTTP não criptografa a credencial.", 9, Theme.amber,
+                  wraplength=450, justify="left").pack(anchor="w", pady=(8, 0))
+        actions = frame(area)
+        actions.pack(fill="x", pady=(17, 0))
+        decision = None
+
+        def finish(choice):
+            nonlocal decision
+            decision = choice
+            win.destroy()
+
+        button(actions, "Autorizar esta origem", lambda: finish("allow"), "Primary.TButton").pack(side="right")
+        button(actions, "Enviar sem credencial", lambda: finish("without")).pack(side="right", padx=8)
+        cancel = button(actions, "Cancelar", win.destroy, "Quiet.TButton")
+        cancel.pack(side="right")
+        cancel.bind("<Return>", lambda _: win.destroy())
+        win.update_idletasks()
+        place_window(win, self.root, max(490, win.winfo_reqwidth()), win.winfo_reqheight())
+        cancel.focus_set()
+        win.wait_window()
+        return decision
 
     def focus_body(self, position):
         if self.path[-1]["body_kind"] != "json":
@@ -2220,6 +2625,9 @@ class App:
                        "Quiet.TButton").pack(anchor="w")
             elif reply.position is not None and self.path[-1]["body_kind"] == "json":
                 button(self.response, "Ir ao erro no corpo", lambda: self.focus_body(reply.position),
+                       "Quiet.TButton").pack(anchor="w")
+            elif reply.configure_proxy:
+                button(self.response, "Configurar proxy", self.open_proxy,
                        "Quiet.TButton").pack(anchor="w")
             self.search_target = text_area(self.response, reply.error, wrap="word")
             return
@@ -2392,14 +2800,121 @@ class App:
     def export(self, *, path=(), environment=None, parent=None):
         parent = parent or self.root
         source = environment if environment is not None else path[-1]
-        win = modal(parent, "Exportar para JSON")
+        omitted = set()
+        try:
+            package = share_package(self.state, path=path, environment=environment, omitted=omitted)
+        except (TypeError, ValueError, RecursionError):
+            messagebox.showerror("Exportar", "Não foi possível preparar a cópia para revisão.", parent=parent)
+            return
+        win = modal(parent, "Revisar exportação")
+        win.minsize(520, 415)
         box = frame(win, padx=20, pady=16)
         box.pack(fill="both", expand=True)
-        label(box, "Exportar " + source["name"], 14, bold=True).pack(anchor="w")
+        label(box, "Revisar antes de exportar", 16, bold=True).pack(anchor="w")
+        label(box, source["name"], 10, Theme.muted).pack(anchor="w", pady=(2, 7))
         include = tk.BooleanVar(win, False)
-        ttk.Checkbutton(box, text="Incluir senhas, tokens e variáveis secretas", variable=include).pack(anchor="w", pady=(12, 4))
-        label(box, "Revise a URL e o corpo antes de compartilhar. Esses campos são copiados integralmente.",
-              9, Theme.muted, wraplength=395, justify="left").pack(anchor="w")
+        show_secrets = False
+        edited = False
+        check = ttk.Checkbutton(box, text="Incluir senhas, tokens e variáveis secretas",
+                                variable=include, command=lambda: switch_mode())
+        check.pack(anchor="w")
+        notice = label(box, "", 9, Theme.muted, wraplength=474, justify="left")
+        notice.pack(anchor="w", pady=(5, 5))
+        label(box, "Selecione um valor na prévia e pressione Ocultar seleção.", 9,
+              Theme.muted).pack(anchor="w", pady=(1, 5))
+        preview = text_area(box)
+        preview.configure(exportselection=False, takefocus=True)
+        feedback = label(box, "", 9, Theme.danger, wraplength=474, justify="left")
+        feedback.pack(anchor="w", pady=(5, 4))
+
+        def display():
+            preview.configure(state="normal")
+            preview.delete("1.0", "end")
+            preview.insert("1.0", json.dumps(package, indent=2, ensure_ascii=False))
+            preview.configure(state="disabled")
+            fields = sorted(omitted)
+            if show_secrets:
+                note = "O arquivo incluirá os segredos exibidos na prévia."
+            elif fields:
+                extra = f" e mais {len(fields) - 4}" if len(fields) > 4 else ""
+                note = "Campos omitidos automaticamente\n" + ", ".join(fields[:4]) + extra
+            else:
+                note = "Nenhum campo sensível identificado automaticamente."
+            notice.configure(text=note, fg=Theme.danger if show_secrets else Theme.muted)
+
+        def switch_mode():
+            nonlocal package, edited, show_secrets
+            if edited and not messagebox.askyesno("Refazer prévia",
+                    "Trocar o modo refaz a prévia a partir do original. Deseja refazer?", parent=win):
+                include.set(show_secrets)
+                return
+            mode = include.get()
+            fields = set()
+            try:
+                draft = share_package(self.state, path=path, environment=environment, secrets=mode, omitted=fields)
+            except (TypeError, ValueError, RecursionError):
+                include.set(show_secrets)
+                feedback.configure(text="Não foi possível refazer a prévia.", fg=Theme.danger)
+                return
+            show_secrets = mode
+            package = draft
+            omitted.clear()
+            omitted.update(fields)
+            edited = False
+            feedback.configure(text="")
+            display()
+
+        def hide_selection():
+            nonlocal package, edited
+            selected = preview.tag_ranges("sel")
+            if not selected:
+                feedback.configure(text="Selecione um valor na prévia.", fg=Theme.danger)
+                preview.focus_set()
+                return
+            start, end = selected
+            value = preview.get(start, end)
+            replacement = "[omitido]"
+            if value.startswith('"') and value.endswith('"'):
+                replacement = json.dumps(replacement)
+            elif value.startswith('\\"') and value.endswith('\\"'):
+                replacement = '\\"' + replacement + '\\"'
+            before, after = preview.get("1.0", start), preview.get(end, "end-1c")
+            bodies = {node["id"]: node["body"] for node, _ in walk(package["roots"])
+                      if node["kind"] == "request"}
+
+            def masked_copy(mask):
+                draft = json.loads(before + mask + after)
+                validate(draft, fragment=True)
+                need(draft["format"] == FORMAT, "Formato inválido.")
+                for node, _ in walk(draft["roots"]):
+                    if (node["kind"] == "request" and exported_json_body(node) and node["body"].strip()
+                            and node["body"] != bodies.get(node["id"])):
+                        body = EXPORT_JSON_TOKEN.sub(lambda token: "null" if VARIABLE.fullmatch(token[0]) else token[0],
+                                                     node["body"])
+                        json.loads(body, parse_int=str, parse_float=str)
+                return draft
+
+            try:
+                try:
+                    draft = masked_copy(replacement)
+                except ValueError:
+                    scalar = json.loads(value, parse_int=int)
+                    need(isinstance(scalar, (bool, int, float)) or scalar is None, "Seleção inválida.")
+                    draft = masked_copy("null")
+                if not show_secrets:
+                    redact_export(draft, omitted)
+            except (KeyError, TypeError, ValueError, RecursionError):
+                feedback.configure(text="Selecione apenas o valor e preserve a estrutura do JSON.", fg=Theme.danger)
+                preview.focus_set()
+                return
+            package = draft
+            edited = True
+            feedback.configure(text="Seleção ocultada na cópia.", fg=Theme.accent)
+            y = preview.yview()[0]
+            display()
+            preview.yview_moveto(y)
+            preview.focus_set()
+
         def save_as():
             clean_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", source["name"]).strip(" .")[:100] or APP.lower()
             filename = filedialog.asksaveasfilename(parent=win, title="Salvar arquivo de compartilhamento",
@@ -2409,14 +2924,20 @@ class App:
             try:
                 if Path(filename).resolve() == self.store.path.resolve():
                     raise ValueError("Escolha um arquivo diferente do espaço de trabalho ativo.")
-                write_json(filename, share_package(self.state, path=path, environment=environment, secrets=include.get()))
+                write_json(filename, package)
             except (OSError, ValueError) as exc:
                 messagebox.showerror("Exportar", str(exc), parent=win)
                 return
             win.destroy()
             self.status.set("Arquivo exportado")
-        button(box, "Salvar arquivo…", save_as, "Primary.TButton").pack(anchor="e", pady=(12, 0))
-        place_window(win, parent, 460, 220)
+        actions = frame(box)
+        actions.pack(fill="x", pady=(4, 0))
+        button(actions, "Ocultar seleção", hide_selection).pack(side="left")
+        button(actions, "Salvar arquivo…", save_as, "Primary.TButton").pack(side="right")
+        button(actions, "Cancelar", win.destroy, "Quiet.TButton").pack(side="right", padx=(0, 6))
+        display()
+        place_window(win, parent, 690, 545)
+        preview.focus_set()
 
     def import_file(self):
         filename = filedialog.askopenfilename(parent=self.root, title=f"Importar do {APP}",
@@ -2445,7 +2966,8 @@ class ProxyWindow:
         self.app = app
         self.win = modal(app.root, f"Proxy · {APP}")
         self.win.resizable(False, False)
-        current = app.state.get("proxy", PROXY_DEFAULTS)
+        previous = app.state.get("proxy")
+        current = {**PROXY_DEFAULTS, **previous} if previous is not None else dict(PROXY_DEFAULTS, scheme="https")
         self.values = {}
         self.entries = {}
         for key, value in current.items():
@@ -2457,31 +2979,48 @@ class ProxyWindow:
         label(body, "Proxy de rede", 16, bold=True).pack(anchor="w")
         label(body, "Conexão usada pelas requisições deste espaço de trabalho.", 10,
               Theme.muted).pack(anchor="w", pady=(3, 14))
-        toggle = ttk.Checkbutton(body, text="Usar um proxy HTTP", variable=self.values["enabled"],
+        toggle = ttk.Checkbutton(body, text="Usar proxy", variable=self.values["enabled"],
                                  command=self.update_form)
         toggle.pack(anchor="w")
         self.details = frame(body)
         self.details.pack(fill="x", pady=(12, 0))
         self.details.columnconfigure(0, weight=1)
-        self.add_field(self.details, "host", "Servidor", 0, 0, width=30)
-        self.add_field(self.details, "port", "Porta", 0, 1, width=8)
-        self.add_field(self.details, "bypass", "Conexão direta para (opcional)", 1, 0, span=2)
+        protocol = frame(self.details)
+        protocol.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        label(protocol, "Conexão com o proxy", 10, bold=True).pack(side="left", padx=(0, 12))
+        scheme = self.values["scheme"]
+        self.entries["scheme"] = choice_ids(protocol, [("https", "HTTPS (TLS)"), ("http", "HTTP")],
+                                          scheme.get(), scheme.set, width=14)
+        self.entries["scheme"].pack(side="left")
+        self.add_field(self.details, "host", "Servidor", 1, 0, width=30)
+        self.add_field(self.details, "port", "Porta", 1, 1, width=8)
+        self.add_field(self.details, "bypass", "Conexão direta para (opcional)", 2, 0, span=2)
         label(self.details, "Separe os destinos por vírgula. Ex.: localhost, *.empresa.com", 9,
-              Theme.muted).grid(row=2, column=0, columnspan=2, sticky="w")
+              Theme.muted).grid(row=3, column=0, columnspan=2, sticky="w")
         self.auth_toggle = ttk.Checkbutton(self.details, text="Usar autenticação Basic",
                                           variable=self.values["authenticate"], command=self.update_form)
-        self.auth_toggle.grid(row=3, column=0, columnspan=2, sticky="w", pady=(14, 0))
+        self.auth_toggle.grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
         self.credentials = frame(self.details)
-        self.credentials.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(7, 0))
+        self.credentials.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(7, 0))
         for col, (key, caption) in enumerate((("username", "Usuário"), ("password", "Senha"))):
             self.credentials.columnconfigure(col, weight=1, uniform="auth")
             self.add_field(self.credentials, key, caption, 0, col, width=16)
+        self.plain_notice = frame(self.details)
+        self.plain_notice.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(7, 0))
+        label(self.plain_notice, "Com HTTP, a senha trafega sem criptografia até o proxy, mesmo quando a API usa HTTPS.",
+              9, Theme.amber, wraplength=390, justify="left").pack(anchor="w")
+        self.entries["allow_plain_auth"] = ttk.Checkbutton(
+            self.plain_notice, text="Permitir envio da senha por HTTP", variable=self.values["allow_plain_auth"])
+        self.entries["allow_plain_auth"].pack(anchor="w", pady=(5, 0))
+        for key in ("enabled", "host", "port", "scheme", "authenticate", "username", "password"):
+            self.values[key].trace_add("write", lambda *_: self.values["allow_plain_auth"].set(False))
         self.error = label(body, "", 10, Theme.danger, wraplength=390, justify="left")
         frame(self.win, Theme.line, height=1).pack(fill="x")
         actions = frame(self.win, padx=22, pady=12)
         actions.pack(fill="x")
         button(actions, "Salvar", self.apply, "Primary.TButton").pack(side="right")
         button(actions, "Cancelar", self.win.destroy, "Quiet.TButton").pack(side="right", padx=(0, 8))
+        scheme.trace_add("write", lambda *_: self.update_form())
         self.update_form(initial=True)
         toggle.focus_set()
 
@@ -2506,6 +3045,8 @@ class ProxyWindow:
             self.win.geometry(f"{w}x{h}+{max(0,self.win.winfo_x())}+{top}")
 
     def update_form(self, initial=False):
+        is_http = self.values["scheme"].get() == "http"
+        self.entries["scheme"].current(int(is_http))
         if self.values["enabled"].get():
             self.details.pack(fill="x", pady=(12, 0))
         else:
@@ -2514,15 +3055,22 @@ class ProxyWindow:
             self.credentials.grid()
         else:
             self.credentials.grid_remove()
+        if self.values["authenticate"].get() and is_http:
+            self.plain_notice.grid()
+        else:
+            self.plain_notice.grid_remove()
         self.error.pack_forget()
         self.fit(initial)
 
     def apply(self):
         draft = {key: var.get() for key, var in self.values.items()}
         try:
-            configured_proxy(draft)
+            proxy = configured_proxy(draft)
+            if proxy:
+                proxy.check_auth()
         except ProxyInputError as exc:
-            self.error.configure(text=str(exc))
+            message = ("Marque a opção acima ou selecione HTTPS." if exc.field_name == "allow_plain_auth" else str(exc))
+            self.error.configure(text=message)
             self.error.pack(anchor="w", pady=(8, 0))
             self.fit()
             self.entries[exc.field_name].focus_set()

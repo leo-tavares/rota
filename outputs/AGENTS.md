@@ -29,11 +29,11 @@ Na área de desenvolvimento, o script e este guia ficam em `outputs/`. O diretó
 
 ## Dados e compatibilidade
 
-O espaço de trabalho usa `%LOCALAPPDATA%/RelayHTTP/workspace.json`, protegido pela DPAPI da conta Windows. A gravação é atômica. Os identificadores de dados `relay-dpapi` e `relay-http` preservam a compatibilidade com espaços de trabalho e coleções do Relay. Os arquivos de compartilhamento são JSON portável. Preserve as referências herdadas ao exportar uma subárvore, a opção de incluir segredos e a remarcação de identificadores durante a importação. A URL e o corpo textual são exportados como escritos.
+O espaço de trabalho usa `%LOCALAPPDATA%/RelayHTTP/workspace.json`, protegido pela DPAPI da conta Windows. A gravação é atômica. Os identificadores de dados `relay-dpapi` e `relay-http` preservam a compatibilidade com espaços de trabalho e coleções do Relay. Os arquivos de compartilhamento são JSON portável. Preserve as referências herdadas ao exportar uma subárvore, a ocultação padrão de segredos, a edição da prévia e a remarcação de identificadores durante a importação. Aplique a ocultação e a edição a uma cópia da coleção.
 
 As respostas recentes ficam em memória. Mudanças de visualização não devem alterar os bytes capturados, as requisições salvas ou os arquivos de compartilhamento.
 
-A chave opcional `proxy` é local ao espaço de trabalho. Sua ausência indica conexão direta. Preserve o isolamento das credenciais do proxy e da API, inclusive em CONNECT, e a exclusão das preferências de rede ao compartilhar ou importar coleções.
+As chaves opcionais `auth_origins` e `proxy` são locais ao espaço de trabalho. A primeira vincula a autorização de uso das credenciais à origem confirmada. A ausência de `proxy` indica conexão direta. Preserve o isolamento das credenciais e das verificações de certificado do proxy e da API, inclusive em CONNECT. A autenticação Basic em proxy HTTP exige confirmação explícita. Arquivos de compartilhamento podem ser importados sem alterar essas preferências locais.
 
 ## Validar no Windows
 
@@ -42,11 +42,14 @@ Execute estes comandos na pasta que contém `outputs/` e `work/`.
 ```powershell
 py -B work/check_views.py
 py -B work/check_request_tools.py
+py -B work/check_auth_origins.py
+py -B work/check_export_security.py
 py -B work/check_scrollbars.py
 py -B work/check_rota.py
+py -B work/check_proxy_tls.py
 ```
 
-Os três primeiros comandos verificam formatos de resposta, edição de requisições, busca, salvamento de variáveis e rolagem sem rede. O último usa HTTP e HTTPS em loopback, um espaço de trabalho temporário e uma janela Tk para testar o fluxo de envio, visualização, compartilhamento e persistência. O teste de TLS usa o OpenSSL do Git for Windows no caminho configurado em `work/check_rota.py`.
+Os cinco primeiros comandos verificam formatos de resposta, edição, busca, variáveis, autorização por origem, prévia de exportação e rolagem sem rede. Os dois últimos usam destinos locais para verificar envio, persistência, compartilhamento e TLS com proxy. Os testes de TLS usam o OpenSSL do Git for Windows.
 
 Para verificar uma mudança de interface, envie uma requisição pelo botão **Enviar**, alterne entre **Corpo** e **Cabeçalhos**, escolha um formato manual e confira **Copiar**. Para um novo formato, cubra também um exemplo inválido ou truncado.
 

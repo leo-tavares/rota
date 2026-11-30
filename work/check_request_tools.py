@@ -26,6 +26,15 @@ def click(parent, caption):
     next(w for w in widgets(parent, ttk.Button) if w.cget("text") == caption).invoke()
 
 
+def prepare_authorized(state, path):
+    """Consente apenas para os destinos explícitos das requisições de teste."""
+    try:
+        return r.prepare(state, path)
+    except r.AuthOriginRequired as exc:
+        r.allow_auth_origin(state, exc)
+        return r.prepare(state, path)
+
+
 def verify(tmp):
     root = tk.Tk()
     store = r.Workspace(tmp)
@@ -66,7 +75,7 @@ def verify(tmp):
             dict(popup.call_args.args[0])["Duplicar"]()
         clone = app.path[-1]
         assert folder["children"] == [req,clone] and req["id"] != clone["id"]
-        assert r.prepare(store.state, app.path) == r.prepare(store.state, r.path_for(store.state,req["id"]))
+        assert prepare_authorized(store.state, app.path) == prepare_authorized(store.state, r.path_for(store.state,req["id"]))
         root.clipboard_clear()
         root.clipboard_append("limit=20&tag=a&tag=b&texto=ol%C3%A1+mundo")
         widgets(app.editor,ttk.Entry)[0].event_generate("<<Paste>>")
