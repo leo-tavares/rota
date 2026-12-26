@@ -1,7 +1,7 @@
-"""Rota · cliente HTTP para desenvolvedores. Execute com Python 3.10+ e Tkinter.
+"""Rota · HTTP client for developers. Requires Python 3.10+ and Tkinter.
 
-O tema visual está em Theme e em configure_styles(). O espaço de trabalho
-fica em %LOCALAPPDATA%/RelayHTTP. O formato de intercâmbio é JSON versão 1.
+Theme and configure_styles() define the UI. The workspace lives in
+%LOCALAPPDATA%/RelayHTTP. Shared files use JSON format version 1.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from xml.parsers import expat
 
 
 APP = "Rota"
-# Identificadores de disco mantidos para ler dados e coleções do Relay.
+# Keep the original identifiers for compatibility with Relay workspaces and collections.
 WORKSPACE_DIR = "RelayHTTP"
 WORKSPACE_FORMAT = "relay-dpapi"
 FORMAT = "relay-http"
@@ -69,7 +69,7 @@ HTTP_TIMEOUT = 30
 
 
 class Theme:
-    """Paleta e tipografia compartilhadas por todos os componentes."""
+    """Shared colors, fonts, and control dimensions."""
 
     nav = "#182635"
     nav_alt = "#233547"
@@ -258,7 +258,7 @@ def write_json(path, data):
 
 
 def windows_protect(data, *, decrypt=False):
-    """Usa a DPAPI no escopo do usuário conectado, sem chave no script."""
+    """Protect or decrypt data with DPAPI under the signed-in Windows account."""
     import ctypes as ct
     from ctypes import wintypes
 
@@ -333,14 +333,14 @@ def export_secret_key(key):
 
 
 def redact_export(package, omitted):
-    """Redige apenas o pacote de saída, incluindo variáveis que alimentam campos secretos."""
+    """Redact the export copy, including variables referenced by sensitive fields."""
     environments = {env["id"]: env for env in package["environments"]}
     variable_sets = {}
     for key, env in environments.items():
         try:
             variable_sets[key] = Variables(env)
         except ValueError:
-            # A exportação é possível com variáveis duplicadas. Chaves dinâmicas ficam sem valor literal.
+            # Allow duplicate variable names, but redact literal values for unresolved field names.
             pass
     secret_names = {key: set() for key in environments}
 
@@ -400,7 +400,7 @@ def redact_export(package, omitted):
             return body
         tokens = list(EXPORT_JSON_TOKEN.finditer(body))
         try:
-            # O editor permite referências fora de aspas. O esqueleto valida a estrutura sem expandir segredos.
+            # Validate unquoted variable references without expanding secrets.
             skeleton = EXPORT_JSON_TOKEN.sub(lambda token: "null" if VARIABLE.fullmatch(token[0]) else token[0], body)
             json.loads(skeleton, parse_int=str, parse_float=str)
         except (ValueError, RecursionError):
@@ -463,7 +463,7 @@ def redact_export(package, omitted):
 
     for eid, env in environments.items():
         rows = env["variables"]
-        # Um URL-base também pode conter credenciais ou parâmetros sensíveis.
+        # A base URL may contain credentials or sensitive query parameters.
         names = secret_names[eid]
         names.update(item["key"].strip() for item in rows if item["secret"] or sensitive(eid, item["key"]))
         for item in rows:
@@ -471,7 +471,7 @@ def redact_export(package, omitted):
             if re.match(r"^https?://", value, re.I):
                 item["value"] = redact_url(eid, value)
             elif value.startswith(("{", "[")) and not value.startswith("{{"):
-                # Variáveis também podem guardar um corpo JSON inteiro.
+                # A variable can also contain an entire JSON body.
                 try:
                     json.loads(value, parse_int=str, parse_float=str)
                 except (ValueError, RecursionError):
@@ -508,7 +508,7 @@ def exported_json_body(node):
 
 
 def share_package(state, *, path=(), environment=None, secrets=False, omitted=None):
-    """Congela a herança externa à seleção e inclui os ambientes referenciados."""
+    """Capture inherited settings and include the environments used by this selection."""
     roots = []
     if environment is not None:
         envs = [copy.deepcopy(environment)]
@@ -523,7 +523,7 @@ def share_package(state, *, path=(), environment=None, secrets=False, omitted=No
         envs = [copy.deepcopy(e) for e in state["environments"] if e["id"] in used]
     for n, _ in walk(roots):
         if n["kind"] == "request":
-            n["file"] = ""  # Caminhos locais e conteúdo de arquivos não são portáveis.
+            n["file"] = ""  # Keep local paths and file contents out of shared packages.
     package = dict(format=FORMAT, version=1, roots=roots, environments=envs, default_env="none")
     if not secrets:
         redact_export(package, omitted if omitted is not None else set())
@@ -535,7 +535,7 @@ def import_package(state, package, parent_path=()):
     incoming = copy.deepcopy(package)
     validate(incoming, fragment=True)
     need(incoming["roots"] or incoming["environments"], "O arquivo está vazio.")
-    # Prepara e valida tudo em uma cópia antes de alterar o espaço de trabalho.
+    # Validate the merged copy before committing changes to the workspace.
     merged = copy.deepcopy(state)
     env_map = {}
     for e in incoming["environments"]:
@@ -605,7 +605,7 @@ class Variables:
         return "".join(chunks)
 
     def source_position(self, template, position):
-        """Converte a posição do erro no JSON expandido para a posição no editor."""
+        """Map a parse error in expanded JSON back to its position in the editor."""
         offset = 0
         for match in VARIABLE.finditer(template):
             start = match.start() + offset
@@ -891,7 +891,7 @@ class Job:
 
 
 class TunnelTLS:
-    """Aplica TLS da API ao fluxo já criptografado com o proxy."""
+    """Negotiate TLS with the API through the encrypted proxy connection."""
     def __init__(self, transport, hostname):
         self.transport = transport
         self.incoming, self.outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
@@ -930,7 +930,7 @@ class TunnelTLS:
         try:
             return self.exchange(self.tls.read, len(buffer), buffer)
         except (ssl.SSLZeroReturnError, ssl.SSLEOFError):
-            # Equivalente à leitura de um SSLSocket. O HTTP verifica o tamanho do corpo.
+            # Match SSLSocket behavior. HTTP checks the body length.
             return 0
 
     def sendall(self, data):
@@ -940,7 +940,7 @@ class TunnelTLS:
             remaining = remaining[written:]
 
     def makefile(self, mode):
-        # HTTPConnection pode fechar o socket enquanto HTTPResponse lê o corpo.
+        # HTTPConnection can close the socket while HTTPResponse is reading the body.
         reader = socket.SocketIO(self, mode)
         self.readers += 1
         return io.BufferedReader(reader)
@@ -1041,7 +1041,7 @@ def perform(req, job):
             conn.send(req.body)
         with conn.getresponse() as res:
             headers = res.getheaders()
-            # CONNECT bem-sucedido abre um túnel. A resposta HTTP termina nos cabeçalhos.
+            # A successful CONNECT opens a tunnel. The HTTP response ends after the headers.
             data = bytearray()
             if not (req.method == "CONNECT" and 200 <= res.status < 300):
                 while len(data) <= PREVIEW_LIMIT:
@@ -1071,7 +1071,7 @@ def perform(req, job):
 @dataclass
 class BodyView:
     mode: str
-    text: str = ""  # Conteúdo do botão Copiar, sem avisos nem decoração.
+    text: str = ""  # Clipboard content, excluding notices and visual formatting.
     note: str = ""
     columns: tuple = ()
     rows: list = field(default_factory=list)
@@ -1172,7 +1172,7 @@ def validate_json(source):
 
 
 def format_json(source):
-    # Recuar os tokens originais preserva números, escapes e chaves repetidas.
+    # Indent the original tokens to preserve numbers, escapes, and duplicate keys.
     validate_json(source)
     tokens = re.finditer(r'"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+', source)
     chunks, depth, length, previous = [], 0, 0, ""
@@ -1303,13 +1303,13 @@ def body_view(reply, requested="auto"):
 
 
 def render_body(reply, pretty=True):
-    """Representação textual para consumidores sem interface gráfica."""
+    """Return a text representation for callers without a GUI."""
     view = body_view(reply, "auto" if pretty else "raw")
     return "\n\n".join(filter(None, (view.text, view.note)))
 
 
 def scrollbar_thumb(root, orientation, scale, surface, color, thickness):
-    """Cria uma cápsula que o ttk alonga apenas no centro."""
+    """Create a rounded thumb that ttk stretches only in the middle."""
     lane = round(16 * scale)
     length = round(28 * scale)
     radius = thickness * scale / 2
@@ -1337,7 +1337,7 @@ def scrollbar_thumb(root, orientation, scale, surface, color, thickness):
 def configure_scrollbars(root, style):
     if hasattr(root, "_scrollbar_images"):
         return
-    # As imagens precisam viver tanto quanto os estilos registrados no interpretador Tcl.
+    # Keep images alive for the lifetime of the styles registered with Tcl.
     images = root._scrollbar_images = []
     scale = max(1, root.winfo_fpixels("1i") / 96)
     palettes = (
@@ -1366,7 +1366,7 @@ def configure_scrollbars(root, style):
 
 
 def control_tile(root, size, radius, surface, fill, edge, stroke, mark=""):
-    """Pequena imagem antialias. O ttk estende apenas o centro, preservando os cantos."""
+    """Create an antialiased tile with fixed corners and a stretchable center."""
     def rgb(color):
         return tuple(v // 257 for v in root.winfo_rgb(color))
 
@@ -1398,8 +1398,8 @@ def control_tile(root, size, radius, surface, fill, edge, stroke, mark=""):
                 gap = ((px-ax-fraction*sx)**2 + (py-ay-fraction*sy)**2)**.5
                 color = mix(color, ink, .5 + size*.055 - gap)
             pixels.append("#%02x%02x%02x" % color)
-        # Tk repete o miolo em mosaico. Uma faixa larga reduz o custo de repintar
-        # campos longos no Windows, sem mudar o raio nos quatro cantos.
+        # Tk tiles the center. A wider strip makes long fields cheaper to repaint
+        # on Windows while preserving the corner radius.
         if not mark:
             middle = size // 2
             pixels[middle:middle] = [pixels[middle]] * 48
@@ -1548,7 +1548,7 @@ def clear(widget):
 
 
 def auto_scroll(bar):
-    """Mostra a barra gerenciada por grid somente se houver conteúdo oculto."""
+    """Show a grid-managed scrollbar only when the content overflows."""
     def update(first, last):
         bar.set(first, last)
         if float(first) <= 0 and float(last) >= 1:
@@ -1649,7 +1649,7 @@ def response_table(parent, view):
             ancestor, name, value = values
             tree.insert(ancestor, "end", iid=str(i), text=name, values=(value,), open=i <= 30)
         else:
-            # Treeview exibe uma linha por registro, inclusive para campos CSV multilinha.
+            # Keep each record on one row, even when a CSV field spans multiple lines.
             shown = [v.replace("\r\n", " ↵ ").replace("\n", " ↵ ").replace("\r", " ↵ ") for v in values]
             tree.insert("", "end", values=shown)
     vs = ttk.Scrollbar(panel, command=tree.yview)
@@ -1661,7 +1661,7 @@ def response_table(parent, view):
 
 
 class ResponseSearch:
-    """Busca sob demanda no texto visível ou nas linhas de uma tabela/árvore."""
+    """Search the current response as text, table rows, or tree nodes."""
     def __init__(self, parent, target):
         self.target = target
         self.bar = frame(parent)
@@ -1728,7 +1728,7 @@ class ResponseSearch:
 
 
 class RowEditor:
-    """Linhas editáveis, com ordem estável e suporte a chaves repetidas."""
+    """Edit key-value pairs while preserving their order and duplicate keys."""
 
     def __init__(self, parent, rows, changed, *, variables=False, add_label="Adicionar linha", paste_kind=None):
         self.rows, self.changed, self.variables = rows, changed, variables
