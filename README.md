@@ -1,55 +1,57 @@
 # Rota
 
-O Rota nasceu para tornar os testes de API mais simples. Uma ferramenta leve, direta e focada no que realmente importa.
+We built Rota to make API testing simpler. It’s a lightweight tool that focuses on what matters most.
 
-Cliente HTTP para desenvolvedores, feito em Python e Tkinter para Windows 11.
+Rota is a desktop HTTP client for Windows 11, built with Python and Tkinter.
 
-*Suas APIs em teste.*
+*Put your APIs to the test.*
 
-![Consulta a 20 produtos no Rota, com os parâmetros ativos e a rolagem da resposta JSON.](outputs/media/rota-controles.gif)
+![Rota sends a GET request for 20 products and scrolls through the JSON response.](outputs/media/rota-controles.gif)
 
-## Funcionalidades principais
+## Key features
 
-- **Enviar e cancelar requisições HTTP e HTTPS.** Escolha um método padrão ou personalizado, configure os parâmetros e cabeçalhos e envie JSON, texto, formulário ou arquivo. Use `Ctrl+Enter` para enviar.
-- **Colar parâmetros e cabeçalhos em bloco.** Em **Parâmetros**, cole `limit=20&skip=40`. Em **Cabeçalhos**, cole uma linha `Nome: valor` por campo. **Colar em bloco** cria linhas editáveis e preserva chaves repetidas.
-- **Organizar e duplicar requisições.** Crie coleções e subpastas, filtre itens por nome, renomeie e mova itens. Em **Opções → Duplicar**, crie uma cópia independente na mesma pasta para experimentar outra configuração.
-- **Reutilizar ambientes e autenticação.** Use `{{variavel}}` na URL, nos cabeçalhos, no corpo ou na autenticação. Credenciais Basic e Bearer configuradas na aba **Autenticação** exigem autorização por protocolo, host e porta.
-- **Corrigir erros no editor.** Se faltar uma variável, a resposta indica o ambiente e oferece **Editar variável**. Para um erro de sintaxe JSON, o Rota abre a aba **Corpo** e posiciona o cursor na linha e coluna correspondentes.
-- **Inspecionar respostas.** Confira status, duração, tamanho e cabeçalhos. A prévia de até 512 KiB oferece JSON formatado, tabelas CSV/TSV e NDJSON, árvore XML, imagem PNG, texto, Raw, Hex e Base64.
-- **Buscar na resposta.** Pressione `Ctrl+F` para localizar texto, chaves ou valores, inclusive em tabelas e árvores. Use `Enter` e `Shift+Enter` para navegar entre ocorrências e `Esc` para fechar.
-- **Salvar valores da resposta no ambiente.** Selecione um ID ou token no texto e use o botão direito → **Salvar no ambiente**. Em tabelas, clique com o botão direito na célula. O Rota mostra o ambiente de destino e permite marcar o valor como secreto.
-- **Compartilhar em JSON.** Importe e exporte requisições, pastas, coleções e ambientes. A prévia de exportação oculta os segredos reconhecidos e permite revisar os demais valores antes de salvar.
-- **Configurar um proxy HTTP ou HTTPS.** Use autenticação Basic opcional, exceções por destino e túnel CONNECT para APIs HTTPS.
-- **Salvar o trabalho localmente.** O Rota grava as alterações automaticamente e protege o espaço de trabalho com a conta Windows.
+- **Send and cancel HTTP and HTTPS requests.** Choose a standard or custom method, add query parameters and headers, and send JSON, plain text, form data, or a file. Press `Ctrl+Enter` to send.
+- **Paste multiple parameters or headers.** Paste `limit=20&skip=40` in **Params** or one `Name: value` pair per line in **Headers**. **Bulk paste** creates editable rows and preserves duplicate keys.
+- **Organize and duplicate requests.** Group requests in collections and folders, filter by name, and move or rename items. Choose **Options → Duplicate** to try a change on a copy in the same folder.
+- **Reuse environments and credentials.** Reference `{{variables}}` in URLs, headers, request bodies, and auth settings. Requests can inherit settings from a parent folder or collection. Rota asks you to approve each origin before sending credentials configured in **Auth**.
+- **Fix request errors.** If a variable is missing, Rota identifies the environment and offers **Edit variable**. For invalid JSON, Rota opens **Body** and moves the cursor to the error.
+- **Inspect responses.** Check the status, elapsed time, size, and headers. Preview up to 512 KiB of the response body as formatted JSON, a CSV, TSV, or NDJSON table, an XML tree, a PNG image, text, raw data, hex, or Base64.
+- **Search responses.** Press `Ctrl+F` to find text, keys, or values, including in tables and trees. Use `Enter` and `Shift+Enter` to move between matches and `Esc` to close the search bar.
+- **Save response values to an environment.** Right-click selected text or a table cell and choose **Save to environment**. Check the destination and mark sensitive values as secret.
+- **Share requests as JSON.** Import and export requests, folders, collections, and environments. Review the export preview and redact additional values before saving.
+- **Use an HTTP or HTTPS proxy.** Configure optional Basic Auth, bypass rules, and CONNECT tunnels for HTTPS APIs.
+- **Save your work locally.** Rota automatically saves changes and encrypts your workspace using your Windows account.
 
-## Como executar
+## Run Rota
 
-Com Python 3.10 ou superior e Tkinter, execute na raiz do repositório:
+You’ll need Python 3.10 or later with Tkinter. From the repository root, run
 
 ```powershell
 py outputs/rota.py
 ```
 
-O aplicativo também funciona com apenas o arquivo [rota.py](outputs/rota.py). Ele usa a biblioteca padrão do Python.
+You can also download [rota.py](outputs/rota.py) on its own and run `py rota.py` from the folder where you saved it. Rota uses only the Python standard library.
 
-## Testar com DummyJSON
+## Try it with DummyJSON
 
-Importe a coleção de exemplo e envie **Listar produtos** para ver sua primeira resposta. As 15 requisições cobrem produtos, cabeçalhos, login, perfil autenticado, renovação de sessão e respostas de erro. [Abrir exemplo e instruções](outputs/examples/dummyjson/README.md)
+Import the sample collection and send **List products** to see your first response. The 15 requests cover product queries and updates, HTTP headers, sign-in, authenticated profiles, session refresh, and common errors. [Get the collection and follow the walkthrough](outputs/examples/dummyjson/README.md)
 
-## Configurar o proxy
+## Configure a proxy
 
-Na barra superior, clique em **Proxy**, ative o proxy e informe o protocolo, o servidor e a porta. Se o proxy exigir credenciais, marque **Usar autenticação Basic**. Clique em **Salvar** para aplicar às próximas requisições deste espaço de trabalho.
+Click the proxy button in the top bar. Select **Use proxy**, choose the protocol, and enter the server and port. If the proxy requires credentials, select **Use Basic Auth**. Click **Save** to apply the settings to future requests in this workspace.
 
-Em **Conexão direta para**, separe nomes ou IPs por vírgula. Por exemplo, `localhost, 127.0.0.1, *.empresa.com` envia esses destinos diretamente. O padrão `*.empresa.com` cobre os subdomínios. Para incluir o domínio principal, acrescente `empresa.com`.
+Under **Bypass proxy for**, enter hostnames or IP addresses separated by commas. For example, `localhost, 127.0.0.1, *.example.com` routes local requests and requests to subdomains of `example.com` directly. Add `example.com` to include the domain itself.
 
-Com proxy **HTTPS**, o Rota valida o certificado do proxy antes de enviar as credenciais. Para uma API HTTPS, também valida o certificado da API dentro do túnel CONNECT. Proxies **HTTP** com autenticação Basic exigem confirmação explícita porque as credenciais trafegam sem criptografia até o proxy, inclusive quando a API usa HTTPS. Essa confirmação também é necessária para configurações antigas.
+With an **HTTPS proxy**, Rota verifies the proxy certificate before sending credentials. For an HTTPS API, it also verifies the API certificate inside the CONNECT tunnel. With an **HTTP proxy**, Basic Auth credentials travel unencrypted to the proxy, even when the API uses HTTPS. Rota requires your explicit approval for this, including when you open older proxy settings.
 
-## Autorizar e compartilhar credenciais
+## Approve destinations and share credentials
 
-Antes do primeiro envio com credenciais configuradas na aba **Autenticação**, confira a origem que aparece no Rota. Escolha se deseja autorizar essa origem, enviar sem a credencial ou cancelar. A decisão vale para o protocolo, o host e a porta depois de resolver as variáveis de ambiente. Exportações e importações não transferem autorizações.
+Before you send credentials from **Auth** for the first time, check the origin shown in Rota. You can approve it, send the request without those credentials, or cancel. Rota checks the scheme, host, and port after resolving environment variables. Approvals stay in your local workspace.
 
-Ao exportar uma coleção, confira a prévia do JSON. Com **Incluir segredos** desmarcado, o Rota oculta os valores de campos sensíveis reconhecidos e omite corpos JSON que não consegue analisar. Para ocultar um valor em texto livre ou em um campo com nome próprio da API, selecione-o na prévia e clique em **Ocultar seleção**. As mudanças na prévia se aplicam ao arquivo exportado.
+Review the JSON preview before exporting. By default, Rota clears values in recognized sensitive fields and omits JSON bodies it can’t parse. To hide a value in free text or a custom field, select it in the preview and click **Redact selection**. Edits apply only to the exported copy.
 
-## Dados e desenvolvimento
+## Local data and development
 
-O Rota abre o espaço de trabalho do Relay em `%LOCALAPPDATA%/RelayHTTP/` e importa as coleções já exportadas. As preferências de rede ficam no espaço de trabalho protegido pela conta Windows. Consulte o [guia de desenvolvimento](outputs/AGENTS.md) para os comandos de teste e os pontos de extensão.
+Rota stores your workspace and network preferences in `%LOCALAPPDATA%\RelayHTTP\`. It keeps this folder name for compatibility with Relay and can import collections exported from earlier versions.
+
+See the [developer guide](outputs/AGENTS.md) for test commands and a map of the codebase.
