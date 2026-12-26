@@ -1,4 +1,4 @@
-"""Valida a coleção pela interface. Use --live para enviá-la ao DummyJSON."""
+"""Check the collection in the UI. Use --live to send requests to DummyJSON."""
 import argparse
 import json
 from pathlib import Path
@@ -44,11 +44,11 @@ def check_product_response(request, reply):
         assert reply.status == 200 and body["id"] == 1 and body["title"]
 
 
-LOGIN = "Entrar com a conta de demonstração"
-PROFILE = "Consultar meu perfil"
-REFRESH = "Renovar a sessão"
-BAD_PASSWORD = "Entrar com senha incorreta"
-ANONYMOUS = "Consultar perfil sem token"
+LOGIN = "Sign in with the demo account"
+PROFILE = "Get my profile"
+REFRESH = "Refresh session"
+BAD_PASSWORD = "Sign in with an incorrect password"
+ANONYMOUS = "Get profile without a token"
 AUTH_CASES = {
     LOGIN: ("POST", "/auth/login", 200),
     PROFILE: ("GET", "/auth/me", 200),
@@ -65,7 +65,7 @@ def send(app, request):
     while app.jobs and time.monotonic() < deadline:
         app.root.update()
         time.sleep(.015)
-    assert not app.jobs, "A interface não concluiu o envio."
+    assert not app.jobs, "The request did not finish in time."
     reply = app.replies[app.selected]
     print(request.method, request.target, reply.status, flush=True)
     assert not reply.error, reply.error
@@ -77,7 +77,7 @@ def check_auth(app, paths, variables, live):
     access = variables["access_token"]
     refresh = variables["refresh_token"]
     assert all(var["secret"] and var["value"] == "" for var in (access, refresh))
-    # Exercita o mesmo perfil novamente após a renovação.
+    # Check the profile again after refreshing the session.
     for name in (LOGIN, PROFILE, REFRESH, PROFILE, BAD_PASSWORD, ANONYMOUS):
         method, target, expected = AUTH_CASES[name]
         app.select(paths[name][-1]["id"])
@@ -103,14 +103,14 @@ def check_auth(app, paths, variables, live):
                 access["value"], refresh["value"] = f"access-{name}", f"refresh-{name}"
             continue
         reply = send(app, request)
-        assert reply.status == expected, f"{name} retornou {reply.status} (esperado {expected})"
+        assert reply.status == expected, f"{name} returned {reply.status} (expected {expected})"
         data = json.loads(rota.body_view(reply).text)
         if name in (LOGIN, PROFILE):
             assert data["username"] == "emilys" and data["id"] > 0
         if name in (LOGIN, REFRESH):
             for var, key in ((access, "accessToken"), (refresh, "refreshToken")):
                 assert isinstance(data[key], str) and data[key]
-                # Exercita a seleção do valor real sem enviar o token ao clipboard ou ao log.
+                # Select the actual value without copying the token to the clipboard or log.
                 text = app.search_target
                 field_pos = text.search(json.dumps(key), "1.0")
                 start = text.search(data[key], field_pos, stopindex="end")
@@ -143,8 +143,8 @@ def verify(live):
             assert collection["name"] == "DummyJSON"
             assert app.state["default_env"] == original_env
             paths = [path for item, path in rota.walk([collection]) if item["kind"] == "request"]
-            auth_paths = {p[-1]["name"]: p for p in paths if p[-2]["name"] == "Autenticação"}
-            products = [p for p in paths if p[-2]["name"] != "Autenticação"]
+            auth_paths = {p[-1]["name"]: p for p in paths if p[-2]["name"] == "Authentication"}
+            products = [p for p in paths if p[-2]["name"] != "Authentication"]
             assert len(paths) == 15 and len(products) == 10
             assert {p[-1]["method"] for p in paths} == {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
             for path in products:
@@ -164,7 +164,7 @@ def verify(live):
             for var in shared["environments"][0]["variables"]:
                 if var["secret"]:
                     assert var["value"] == ""
-            print("Importação e 15 requisições verificadas, incluindo o perfil após a renovação.")
+            print("Verified the import and 15 requests, including the profile after session refresh.")
         finally:
             app.close()
 

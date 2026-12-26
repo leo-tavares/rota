@@ -12,18 +12,18 @@
       "env": "env-dummyjson",
       "children": [
         {
-          "id": "catalogo",
+          "id": "catalog",
           "kind": "folder",
-          "name": "Consultar produtos",
+          "name": "Browse products",
           "auth": {
             "mode": "inherit"
           },
           "env": "inherit",
           "children": [
             {
-              "id": "lista",
+              "id": "list",
               "kind": "request",
-              "name": "Listar produtos",
+              "name": "List products",
               "auth": {
                 "mode": "inherit"
               },
@@ -33,7 +33,7 @@
               "params": [
                 {
                   "key": "limit",
-                  "value": "{{limite}}",
+                  "value": "{{limit}}",
                   "enabled": true
                 },
                 {
@@ -55,9 +55,9 @@
               "target": ""
             },
             {
-              "id": "busca",
+              "id": "search",
               "kind": "request",
-              "name": "Buscar por palavra",
+              "name": "Search products",
               "auth": {
                 "mode": "inherit"
               },
@@ -67,12 +67,12 @@
               "params": [
                 {
                   "key": "q",
-                  "value": "{{busca}}",
+                  "value": "{{search_term}}",
                   "enabled": true
                 },
                 {
                   "key": "limit",
-                  "value": "{{limite}}",
+                  "value": "{{limit}}",
                   "enabled": true
                 },
                 {
@@ -89,15 +89,15 @@
               "target": ""
             },
             {
-              "id": "produto",
+              "id": "product",
               "kind": "request",
-              "name": "Consultar por ID",
+              "name": "Get product by ID",
               "auth": {
                 "mode": "inherit"
               },
               "env": "inherit",
               "method": "GET",
-              "url": "{{base_url}}/products/{{produto_id}}",
+              "url": "{{base_url}}/products/{{product_id}}",
               "params": [],
               "headers": [],
               "body_kind": "none",
@@ -109,18 +109,18 @@
           ]
         },
         {
-          "id": "escrita",
+          "id": "writes",
           "kind": "folder",
-          "name": "Simular alterações",
+          "name": "Simulate changes",
           "auth": {
             "mode": "inherit"
           },
           "env": "inherit",
           "children": [
             {
-              "id": "criar",
+              "id": "create",
               "kind": "request",
-              "name": "Criar produto",
+              "name": "Create product",
               "auth": {
                 "mode": "inherit"
               },
@@ -130,39 +130,39 @@
               "params": [],
               "headers": [],
               "body_kind": "json",
-              "body": "{\n  \"title\": \"Caderno Rota\",\n  \"price\": 19.9,\n  \"stock\": 10\n}",
+              "body": "{\n  \"title\": \"Rota Notebook\",\n  \"price\": 19.9,\n  \"stock\": 10\n}",
               "form": [],
               "file": "",
               "target": ""
             },
             {
-              "id": "atualizar",
+              "id": "update",
               "kind": "request",
-              "name": "Atualizar produto",
+              "name": "Update product",
               "auth": {
                 "mode": "inherit"
               },
               "env": "inherit",
               "method": "PUT",
-              "url": "{{base_url}}/products/{{produto_id}}",
+              "url": "{{base_url}}/products/{{product_id}}",
               "params": [],
               "headers": [],
               "body_kind": "json",
-              "body": "{\n  \"title\": \"Caderno revisado\",\n  \"price\": 24.9,\n  \"stock\": 8\n}",
+              "body": "{\n  \"title\": \"Updated Notebook\",\n  \"price\": 24.9,\n  \"stock\": 8\n}",
               "form": [],
               "file": "",
               "target": ""
             },
             {
-              "id": "estoque",
+              "id": "stock",
               "kind": "request",
-              "name": "Alterar apenas o estoque",
+              "name": "Update stock only",
               "auth": {
                 "mode": "inherit"
               },
               "env": "inherit",
               "method": "PATCH",
-              "url": "{{base_url}}/products/{{produto_id}}",
+              "url": "{{base_url}}/products/{{product_id}}",
               "params": [],
               "headers": [],
               "body_kind": "json",
@@ -172,15 +172,15 @@
               "target": ""
             },
             {
-              "id": "excluir",
+              "id": "delete",
               "kind": "request",
-              "name": "Excluir produto",
+              "name": "Delete product",
               "auth": {
                 "mode": "inherit"
               },
               "env": "inherit",
               "method": "DELETE",
-              "url": "{{base_url}}/products/{{produto_id}}",
+              "url": "{{base_url}}/products/{{product_id}}",
               "params": [],
               "headers": [],
               "body_kind": "none",
@@ -194,22 +194,22 @@
         {
           "id": "http",
           "kind": "folder",
-          "name": "Inspecionar HTTP",
+          "name": "Inspect HTTP",
           "auth": {
             "mode": "inherit"
           },
           "env": "inherit",
           "children": [
             {
-              "id": "cabecalhos",
+              "id": "headers",
               "kind": "request",
-              "name": "Ler cabeçalhos",
+              "name": "Get response headers",
               "auth": {
                 "mode": "inherit"
               },
               "env": "inherit",
               "method": "HEAD",
-              "url": "{{base_url}}/products/{{produto_id}}",
+              "url": "{{base_url}}/products/{{product_id}}",
               "params": [],
               "headers": [],
               "body_kind": "none",
@@ -221,13 +221,13 @@
             {
               "id": "preflight",
               "kind": "request",
-              "name": "Consultar permissão de PATCH (CORS)",
+              "name": "Check PATCH support (CORS)",
               "auth": {
                 "mode": "inherit"
               },
               "env": "inherit",
               "method": "OPTIONS",
-              "url": "{{base_url}}/products/{{produto_id}}",
+              "url": "{{base_url}}/products/{{product_id}}",
               "params": [],
               "headers": [
                 {
@@ -253,9 +253,9 @@
               "target": ""
             },
             {
-              "id": "ausente",
+              "id": "missing",
               "kind": "request",
-              "name": "Consultar ID inexistente (404)",
+              "name": "Get a missing product (404)",
               "auth": {
                 "mode": "inherit"
               },
@@ -275,7 +275,7 @@
         {
           "id": "auth",
           "kind": "folder",
-          "name": "Autenticação",
+          "name": "Authentication",
           "auth": {
             "mode": "bearer",
             "token": "{{access_token}}"
@@ -285,7 +285,7 @@
             {
               "id": "auth-login",
               "kind": "request",
-              "name": "Entrar com a conta de demonstração",
+              "name": "Sign in with the demo account",
               "auth": {
                 "mode": "none"
               },
@@ -303,7 +303,7 @@
             {
               "id": "auth-me",
               "kind": "request",
-              "name": "Consultar meu perfil",
+              "name": "Get my profile",
               "auth": {
                 "mode": "inherit"
               },
@@ -321,7 +321,7 @@
             {
               "id": "auth-refresh",
               "kind": "request",
-              "name": "Renovar a sessão",
+              "name": "Refresh session",
               "auth": {
                 "mode": "none"
               },
@@ -337,9 +337,9 @@
               "target": ""
             },
             {
-              "id": "auth-login-negado",
+              "id": "auth-login-denied",
               "kind": "request",
-              "name": "Entrar com senha incorreta",
+              "name": "Sign in with an incorrect password",
               "auth": {
                 "mode": "none"
               },
@@ -349,15 +349,15 @@
               "params": [],
               "headers": [],
               "body_kind": "json",
-              "body": "{\n  \"username\": \"emilys\",\n  \"password\": \"senha-incorreta\"\n}",
+              "body": "{\n  \"username\": \"emilys\",\n  \"password\": \"incorrect-password\"\n}",
               "form": [],
               "file": "",
               "target": ""
             },
             {
-              "id": "auth-me-anonimo",
+              "id": "auth-me-anonymous",
               "kind": "request",
-              "name": "Consultar perfil sem token",
+              "name": "Get profile without a token",
               "auth": {
                 "mode": "none"
               },
@@ -388,17 +388,17 @@
           "secret": false
         },
         {
-          "key": "produto_id",
+          "key": "product_id",
           "value": "1",
           "secret": false
         },
         {
-          "key": "limite",
+          "key": "limit",
           "value": "5",
           "secret": false
         },
         {
-          "key": "busca",
+          "key": "search_term",
           "value": "phone",
           "secret": false
         },
