@@ -112,7 +112,7 @@ def check_cancel(request, started):
     job.cancel()
     worker.join(2)
     assert not worker.is_alive(), "O cancelamento deixou a negociação TLS bloqueada"
-    assert results[0].error == "Requisição cancelada.", results[0]
+    assert results[0].error == "Request canceled.", results[0]
 
 
 def launch(scope, handler, context):
@@ -142,10 +142,10 @@ def verify():
             return rota.perform(request, rota.Job())
 
         reply = send()
-        assert "Certificado do proxy" in reply.error and not server.tunnels
+        assert "HTTPS proxy certificate" in reply.error and not server.tunnels
         with patch.dict(os.environ, {"SSL_CERT_FILE": str(proxy_cert)}):
             reply = send()
-            assert "Certificado da API" in reply.error, reply
+            assert "API certificate" in reply.error, reply
         assert server.tunnels[-1] == (f"localhost:{origin.server_port}", auth)
         with patch.dict(os.environ, {"SSL_CERT_FILE": str(bundle)}):
             reply = send()
@@ -153,7 +153,7 @@ def verify():
             assert json.loads(reply.data) == dict(host=f"localhost:{origin.server_port}", target="/api",
                                                  authorization="Bearer demo", proxy_authorization=None)
             request.host = "name-mismatch.invalid"
-            assert "Certificado da API" in send().error
+            assert "API certificate" in send().error
             request.scheme, request.host, request.port = "http", "localhost", None
             reply = send()
             assert reply.status == 200, reply

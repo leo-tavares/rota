@@ -291,11 +291,11 @@ def core(temp, http, https):
     orig = copy.deepcopy(s)
     bad = r.share_package(s, path=path)
     bad["roots"][0]["env"] = "missing-id"
-    require_error(lambda: r.import_package(s, bad), "ambiente ausente")
+    require_error(lambda: r.import_package(s, bad), "missing environment")
     assert s == orig
     env["variables"].append(dict(key="loop", value="{{loop}}", secret=False))
     require_error(lambda: r.Variables(env).expand("{{loop}}"), "circular")
-    require_error(lambda: r.Variables(env).expand("{{missing}}"), "ausente")
+    require_error(lambda: r.Variables(env).expand("{{missing}}"), "Missing variable")
     print("OK coleções, subpastas, herança, portabilidade, sigilo, colisões e importação atômica")
 
 
@@ -310,18 +310,18 @@ def check_auth_boundary(temp, http, https):
     request["url"] = f"http://127.0.0.1:{http.server_port}/other"
     assert r.prepare(state, path).target == "/other"
     request["url"] = f"https://127.0.0.1:{https.server_port}/second"
-    require_error(lambda: r.prepare(state, path), "Autorize")
+    require_error(lambda: r.prepare(state, path), "Authorize")
     without = r.prepare(state, path, with_auth=False)
     with patch.dict(os.environ, {"SSL_CERT_FILE": str(temp/"cert.pem")}):
         reply = r.perform(without, r.Job())
     assert reply.status == 200 and json.loads(reply.data)["auth"] is None
-    require_error(lambda: r.prepare(state, path), "Autorize")
+    require_error(lambda: r.prepare(state, path), "Authorize")
     print("OK credencial autorizada por origem e envio opcional sem credencial")
 
 
 def ui(temp, http):
     store = r.Workspace(temp/"data")
-    require_error(lambda:r.Workspace(temp/"data"), "outra instância")
+    require_error(lambda:r.Workspace(temp/"data"), "another instance")
     root = tk.Tk()
     failures = []
     root.report_callback_exception = lambda t,e,tb: failures.append(e)
@@ -428,7 +428,7 @@ def ui(temp, http):
     orig["url"] = f"http://127.0.0.1:{http.server_port}/slow"
     app.send()
     app.send()
-    assert "cancelada" in app.replies[orig["id"]].error
+    assert "canceled" in app.replies[orig["id"]].error
     for typ, name in (("folder","Pasta A"), ("folder","Pasta B"), ("request","Nova")):
         with patch.object(r, "ask_name", return_value=name):
             app.new(typ)

@@ -52,7 +52,7 @@ def check_policy():
     try:
         r.prepare(state, path)
     except ValueError as error:
-        assert not isinstance(error, r.AuthOriginRequired) and "origem" in str(error)
+        assert not isinstance(error, r.AuthOriginRequired) and "origin" in str(error)
     else:
         raise AssertionError("Host divergente deve impedir autenticação.")
     request["headers"] = []
@@ -61,7 +61,7 @@ def check_policy():
     try:
         r.prepare(state, path)
     except ValueError as error:
-        assert not isinstance(error, r.AuthOriginRequired) and "origem" in str(error)
+        assert not isinstance(error, r.AuthOriginRequired) and "origin" in str(error)
     else:
         raise AssertionError("CONNECT divergente deve impedir autenticação.")
     request["method"] = "GET"

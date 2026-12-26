@@ -37,7 +37,7 @@ class ResponseViews(unittest.TestCase):
             self.assertTrue(view.note)
         view = r.body_view(reply("application/json", b"[", truncated=True))
         self.assertIn("512 KiB", view.note)
-        self.assertEqual(r.body_view(reply("", b"")).text, "Resposta sem corpo.")
+        self.assertEqual(r.body_view(reply("", b"")).text, "Empty response body.")
 
     def test_csv_quotes_newlines_and_header(self):
         rep = reply("text/csv; header=present; charset=iso-8859-1",
@@ -55,17 +55,17 @@ class ResponseViews(unittest.TestCase):
         rep = reply("application/x-ndjson", b'{"a":1}\r\ntrue\nnull\n')
         self.assertEqual(r.body_view(rep).rows, [("1",'{"a":1}'),("2","true"),("3","null")])
         bad = r.body_view(reply("application/jsonl", b"null\n\n1\n"))
-        self.assertIn("linha 2", bad.note)
+        self.assertIn("line 2", bad.note)
         large = reply("text/csv", (b"x,"*70+b"\r\n") * (r.TABLE_ROWS+2))
         view = r.body_view(large)
         self.assertEqual(len(view.rows), r.TABLE_ROWS)
         self.assertEqual(len(view.columns), r.TABLE_COLUMNS)
-        self.assertIn("limitada", view.note)
+        self.assertIn("limited", view.note)
         self.assertEqual(view.text.encode(), large.data)
 
     def test_xml_tree_and_fallback(self):
         rep = reply("application/soap+xml", '<?xml version="1.0" encoding="ISO-8859-1"?><s:r xmlns:s="u">Olá<b n="2"/>fim</s:r>'.encode("latin1"))
-        self.assertEqual(r.body_view(rep).rows, [("","s:r",'xmlns:s="u"'),("1","#texto","Olá"),("1","b",'n="2"'),("1","#texto","fim")])
+        self.assertEqual(r.body_view(rep).rows, [("","s:r",'xmlns:s="u"'),("1","#text","Olá"),("1","b",'n="2"'),("1","#text","fim")])
         for data in (b"<one><two></one>", b"<!DOCTYPE r><r/>"):
             view = r.body_view(reply("text/xml",data))
             self.assertEqual(view.mode,"raw")

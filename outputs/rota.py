@@ -53,7 +53,7 @@ APP_ICON = (
 )
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT")
 AUTH = {"inherit": "Herdar", "none": "Sem autenticação", "bearer": "Bearer token", "basic": "Basic Auth"}
-BODIES = {"none": "Sem corpo", "json": "JSON", "text": "Texto", "form": "Formulário", "file": "Arquivo"}
+BODIES = {"none": "Sem corpo", "json": "JSON", "text": "Texto", "form": "Form URL Encoded", "file": "Arquivo"}
 TYPES = {"collection": "Coleção", "folder": "Pasta", "request": "Requisição"}
 TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 VARIABLE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
@@ -177,14 +177,14 @@ def is_text(value):
 
 
 def valid_rows(rows, flag):
-    need(isinstance(rows, list), "Lista de campos inválida.")
+    need(isinstance(rows, list), "Invalid field list.")
     for r in rows:
         need(isinstance(r, dict) and is_text(r.get("key")) and is_text(r.get("value"))
-             and isinstance(r.get(flag), bool), "Campo de chave/valor inválido.")
+             and isinstance(r.get(flag), bool), "Invalid key-value pair.")
 
 
 def validate(state, fragment=False):
-    need(isinstance(state, dict) and state.get("version") == 1, "Versão de arquivo incompatível.")
+    need(isinstance(state, dict) and state.get("version") == 1, "Unsupported file version.")
     if not fragment and "proxy" in state:
         configured_proxy(state["proxy"])
     if not fragment and "auth_origins" in state:
@@ -192,40 +192,40 @@ def validate(state, fragment=False):
         need(isinstance(permits, dict) and all(
             isinstance(origins, list) and all(is_text(origin) for origin in origins)
             for origins in permits.values()
-        ), "Autorizações de destino inválidas.")
+        ), "Invalid origin approvals.")
     roots, envs = state.get("roots"), state.get("environments")
-    need(isinstance(roots, list) and isinstance(envs, list), "Estrutura de arquivo inválida.")
+    need(isinstance(roots, list) and isinstance(envs, list), "Invalid file structure.")
     ids = set()
 
     def identity(obj):
         need(isinstance(obj, dict) and is_text(obj.get("id")) and bool(obj["id"])
-             and is_text(obj.get("name")) and bool(obj["name"].strip()), "Nome ou identificador inválido.")
-        need(obj["id"] not in ids and obj["id"] not in ("inherit", "none"), "Identificador repetido ou reservado.")
+             and is_text(obj.get("name")) and bool(obj["name"].strip()), "Invalid name or ID.")
+        need(obj["id"] not in ids and obj["id"] not in ("inherit", "none"), "Duplicate or reserved ID.")
         ids.add(obj["id"])
 
     for env in envs:
         identity(env)
         valid_rows(env.get("variables"), "secret")
     env_ids = {e["id"] for e in envs}
-    need(state.get("default_env") in env_ids | {"none"}, "Ambiente padrão ausente.")
+    need(state.get("default_env") in env_ids | {"none"}, "Default environment not found.")
 
     def visit(item, depth):
-        need(depth <= 80, "Limite de 80 níveis de pastas excedido.")
+        need(depth <= 80, "Folders can be nested up to 80 levels deep.")
         identity(item)
         kind = item.get("kind")
-        need(kind in TYPES, "Tipo de item desconhecido.")
-        need((kind == "collection") == (depth == 0) or (fragment and depth == 0), "Coleção em posição inválida.")
-        need(item.get("env") in env_ids | {"inherit", "none"}, "Referência a ambiente ausente.")
+        need(kind in TYPES, "Unknown item type.")
+        need((kind == "collection") == (depth == 0) or (fragment and depth == 0), "Collections must be at the workspace root.")
+        need(item.get("env") in env_ids | {"inherit", "none"}, "The item references a missing environment.")
         auth = item.get("auth")
         need(isinstance(auth, dict) and auth.get("mode") in AUTH
-             and all(is_text(auth.get(k, "")) for k in ("username", "password", "token")), "Autenticação inválida.")
+             and all(is_text(auth.get(k, "")) for k in ("username", "password", "token")), "Invalid auth settings.")
         if kind == "request":
             need(all(is_text(item.get(k)) for k in ("method", "url", "body", "file", "target"))
-                 and item.get("body_kind") in BODIES and "children" not in item, "Requisição inválida.")
+                 and item.get("body_kind") in BODIES and "children" not in item, "Invalid request.")
             for k in ("params", "headers", "form"):
                 valid_rows(item.get(k), "enabled")
         else:
-            need(isinstance(item.get("children"), list), "Lista de itens ausente.")
+            need(isinstance(item.get("children"), list), "Missing item list.")
             for child in item["children"]:
                 visit(child, depth + 1)
 
@@ -299,11 +299,11 @@ class Workspace:
                 fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             self.lock.close()
-            raise ValueError(f"O espaço de trabalho já está aberto em outra instância do {APP}.") from exc
+            raise ValueError(f"This workspace is already open in another instance of {APP}.") from exc
         try:
             self.state = read_json(self.path) if self.path.exists() else initial_state()
             if isinstance(self.state, dict) and self.state.get("format") == WORKSPACE_FORMAT:
-                need(os.name == "nt", "Abra este espaço de trabalho com a conta Windows que o criou.")
+                need(os.name == "nt", "Open this workspace with the Windows account that created it.")
                 protected = base64.b64decode(self.state["data"], validate=True)
                 self.state = json.loads(windows_protect(protected, decrypt=True))
             validate(self.state)
@@ -387,13 +387,13 @@ def redact_export(package, omitted):
         if authority and "@" in authority[1]:
             userinfo, _, host = authority[1].rpartition("@")
             for part in userinfo.split(":", 1):
-                remove_value(eid, unquote_plus(part), "URL", "usuário e senha")
+                remove_value(eid, unquote_plus(part), "URL", "username and password")
             url = url[:authority.start(1)] + host + url[authority.end(1):]
-            record("URL", "usuário e senha")
+            record("URL", "username and password")
         base, fragment_sep, fragment = url.partition("#")
         path, query_sep, query = base.partition("?")
         return (path + query_sep + redact_query(eid, query, "URL")
-                + fragment_sep + redact_query(eid, fragment, "Fragmento da URL"))
+                + fragment_sep + redact_query(eid, fragment, "URL fragment"))
 
     def redact_json_body(eid, body):
         if not body.strip():
@@ -404,7 +404,7 @@ def redact_export(package, omitted):
             skeleton = EXPORT_JSON_TOKEN.sub(lambda token: "null" if VARIABLE.fullmatch(token[0]) else token[0], body)
             json.loads(skeleton, parse_int=str, parse_float=str)
         except (ValueError, RecursionError):
-            record("Corpo JSON", "conteúdo não analisável")
+            record("JSON body", "unable to parse")
             return ""
         chunks, end, i = [], 0, 0
         while i + 2 < len(tokens):
@@ -430,7 +430,7 @@ def redact_export(package, omitted):
             raw = body[start:stop]
             value = json.loads(raw) if raw.startswith('"') else raw
             if value != "null" or raw.startswith('"'):
-                if remove_value(eid, value, "Corpo JSON", key) != value:
+                if remove_value(eid, value, "JSON body", key) != value:
                     chunks.extend((body[end:start], '""'))
                     end = stop
             i = last + 1
@@ -443,13 +443,13 @@ def redact_export(package, omitted):
             for key in ("password", "token"):
                 add_references(eid, effective.get(key, ""))
 
-    sections = {"params": "Parâmetros", "headers": "Cabeçalhos", "form": "Formulário"}
+    sections = {"params": "Params", "headers": "Headers", "form": "Form URL Encoded"}
     for node, path in walk(package["roots"]):
         eid, _ = env_for(package, path)
         auth = node["auth"]
         for key in ("password", "token"):
             if key in auth:
-                auth[key] = remove_value(eid, auth[key], "Autenticação", key)
+                auth[key] = remove_value(eid, auth[key], "Auth", key)
         if node["kind"] != "request":
             continue
         node["url"] = redact_url(eid, node["url"])
@@ -494,7 +494,7 @@ def redact_export(package, omitted):
                 item["secret"] = True
                 if item["value"]:
                     item["value"] = ""
-                    record("Ambiente", item["key"])
+                    record("Environment", item["key"])
 
 
 def exported_json_body(node):
@@ -531,10 +531,10 @@ def share_package(state, *, path=(), environment=None, secrets=False, omitted=No
 
 
 def import_package(state, package, parent_path=()):
-    need(isinstance(package, dict) and package.get("format") == FORMAT, f"Selecione um arquivo JSON exportado pelo {APP}.")
+    need(isinstance(package, dict) and package.get("format") == FORMAT, f"Select a JSON file exported from {APP}.")
     incoming = copy.deepcopy(package)
     validate(incoming, fragment=True)
-    need(incoming["roots"] or incoming["environments"], "O arquivo está vazio.")
+    need(incoming["roots"] or incoming["environments"], "The file is empty.")
     # Validate the merged copy before committing changes to the workspace.
     merged = copy.deepcopy(state)
     env_map = {}
@@ -555,7 +555,7 @@ def import_package(state, package, parent_path=()):
             target = merged["roots"]
         else:
             if dest is None:
-                dest = make_node("collection", fresh_name("Importados", merged["roots"]))
+                dest = make_node("collection", fresh_name("Imported", merged["roots"]))
                 merged["roots"].append(dest)
             target = dest["children"]
         n["name"] = fresh_name(n["name"], target)
@@ -581,7 +581,7 @@ class Variables:
         for r in (environment or {}).get("variables", []):
             name = r["key"].strip()
             if name:
-                need(name not in self.values, f"Variável duplicada no ambiente: {name}")
+                need(name not in self.values, f"Duplicate environment variable: {name}")
                 self.values[name] = r["value"]
 
     def expand(self, value, chain=()):
@@ -589,14 +589,14 @@ class Variables:
         for match in VARIABLE.finditer(value):
             key = match[1].strip()
             if key not in self.values:
-                where = f'no ambiente “{self.environment["name"]}”' if self.environment else "(sem ambiente ativo)"
-                raise RequestInputError(f"Variável ausente {where}: {key}", variable=key)
-            need(key not in chain and len(chain) < 50, "Referência circular ou muito profunda: " + key)
+                where = f'in environment “{self.environment["name"]}”' if self.environment else "(no active environment)"
+                raise RequestInputError(f"Missing variable {where}: {key}", variable=key)
+            need(key not in chain and len(chain) < 50, "Variable reference is circular or nested too deeply: " + key)
             if key not in self.cache:
                 self.cache[key] = self.expand(self.values[key], (*chain, key))
             replacement = self.cache[key]
             total += len(replacement) - len(match[0])
-            need(total <= 16 * 1024 * 1024, "Campo expandido excede 16 MiB. Para corpos grandes, use Arquivo.")
+            need(total <= 16 * 1024 * 1024, "Expanded field exceeds 16 MiB. For large bodies, select File.")
             chunks.extend((value[end:match.start()], replacement))
             end = match.end()
         if not chunks:
@@ -621,7 +621,7 @@ class Variables:
 PROXY_DEFAULTS = {"enabled": False, "host": "", "port": "8080", "authenticate": False,
                   "username": "", "password": "", "bypass": "",
                   "scheme": "http", "allow_plain_auth": False}
-PLAIN_PROXY_MESSAGE = "O proxy usa HTTP. Autorize o envio da senha sem criptografia ou escolha HTTPS em Proxy."
+PLAIN_PROXY_MESSAGE = "This proxy uses HTTP. Open proxy settings to allow unencrypted credentials or switch to HTTPS."
 
 
 class ProxyInputError(ValueError):
@@ -632,7 +632,7 @@ class ProxyInputError(ValueError):
 
 def proxy_hostname(value):
     if re.search(r"[\s\x00-\x1f\x7f/@\\?#]", value):
-        raise ValueError("Host inválido")
+        raise ValueError("Invalid host")
     if value.startswith("[") and value.endswith("]"):
         return str(ipaddress.IPv6Address(value[1:-1]))
     if ":" in value:
@@ -640,7 +640,7 @@ def proxy_hostname(value):
     host = value.rstrip(".").encode("idna").decode("ascii").lower()
     if len(host) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
                                   for part in host.split(".")):
-        raise ValueError("Host inválido")
+        raise ValueError("Invalid host")
     return host
 
 
@@ -666,22 +666,22 @@ class Proxy:
 
 
 def configured_proxy(settings):
-    need(isinstance(settings, dict), "Configuração de proxy inválida.")
+    need(isinstance(settings, dict), "Invalid proxy settings.")
     settings = {"scheme": "http", "allow_plain_auth": False, **settings}
     need(all(isinstance(settings.get(k), type(v))
-         for k, v in PROXY_DEFAULTS.items()), "Configuração de proxy inválida.")
+         for k, v in PROXY_DEFAULTS.items()), "Invalid proxy settings.")
     if not settings["enabled"]:
         return None
     scheme = settings["scheme"]
     if scheme not in ("http", "https"):
-        raise ProxyInputError("scheme", "Escolha HTTP ou HTTPS para a conexão com o proxy.")
+        raise ProxyInputError("scheme", "Select HTTP or HTTPS for the proxy connection.")
     try:
         host = proxy_hostname(settings["host"].strip())
     except (UnicodeError, ValueError):
-        raise ProxyInputError("host", "Informe o nome ou IP do servidor, sem protocolo nem porta.") from None
+        raise ProxyInputError("host", "Enter a hostname or IP address without a scheme or port.") from None
     port = settings["port"].strip()
     if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
-        raise ProxyInputError("port", "Informe uma porta entre 1 e 65535.")
+        raise ProxyInputError("port", "Enter a port from 1 to 65535.")
     patterns = []
     for item in settings["bypass"].split(","):
         item = item.strip()
@@ -690,13 +690,13 @@ def configured_proxy(settings):
             try:
                 normalized = proxy_hostname(item.removeprefix("*."))
             except (UnicodeError, ValueError):
-                raise ProxyInputError("bypass", "Use nomes ou IPs separados por vírgula, como localhost, *.empresa.com.") from None
+                raise ProxyInputError("bypass", "Separate hosts or IP addresses with commas, for example localhost, *.example.com.") from None
             patterns.append(("*." if wildcard else "") + normalized)
     auth = ""
     if settings["authenticate"]:
         user = settings["username"]
         if not user.strip() or ":" in user:
-            raise ProxyInputError("username", "Informe um usuário sem dois-pontos.")
+            raise ProxyInputError("username", "Enter a username without a colon.")
         pair = (user + ":" + settings["password"]).encode("utf-8")
         auth = "Basic " + base64.b64encode(pair).decode("ascii")
     return Proxy(host, int(port), auth, tuple(patterns), scheme, settings["allow_plain_auth"])
@@ -720,7 +720,7 @@ def origin_for(scheme, host, port):
         host = f"[{ipaddress.IPv6Address(host)}]"
     else:
         host = host.encode("idna").decode("ascii").lower()
-        need(re.fullmatch(r"[a-z0-9._-]+", host), "Informe um host válido para autorizar a credencial.")
+        need(re.fullmatch(r"[a-z0-9._-]+", host), "Enter a valid host to authorize this origin.")
     return f"{scheme}://{host}:{port if port is not None else (443 if scheme == 'https' else 80)}"
 
 
@@ -729,7 +729,7 @@ class AuthOriginRequired(ValueError):
         self.origin = origin
         self.source = source
         self.scope = scope
-        super().__init__(f"Autorize o envio da credencial para {origin}.")
+        super().__init__(f"Authorize this origin to send credentials to {origin}.")
 
 
 def allow_auth_origin(state, approval):
@@ -748,10 +748,10 @@ def require_auth_origin(state, source, env_id, scheme, host, port, authority):
     origin = origin_for(scheme, host, port)
     for value in authority:
         if not re.fullmatch(r"(?:\[[^\]]+\]|[^/:?#@\s\\]+)(?::[0-9]+)?", value):
-            raise ValueError("Use um cabeçalho Host compatível com a URL para enviar a credencial.")
+            raise ValueError("The Host header must match the URL before you can send credentials.")
         parsed = urlsplit(f"{scheme}://{value}")
         need(parsed.hostname and origin_for(scheme, parsed.hostname, parsed.port) == origin,
-             "A origem indicada por Host ou CONNECT difere da URL. Ajuste o destino para enviar a credencial.")
+             "The Host header or CONNECT target differs from the URL origin. Match the origin before sending credentials.")
     if origin not in state.get("auth_origins", {}).get(scope, ()):
         raise AuthOriginRequired(origin, source["name"], scope)
 
@@ -762,15 +762,15 @@ def prepare(state, path, *, with_auth=True):
     variables = Variables(find_env(state, env_id))
     expand = variables.expand
     method = n["method"].strip()
-    need(TOKEN.fullmatch(method), "Informe um método HTTP válido.")
+    need(TOKEN.fullmatch(method), "Enter a valid HTTP method.")
     url = expand(n["url"]).strip()
-    need(not re.search(r"[\x00-\x1f\x7f]", url), "A URL contém caracteres de controle.")
+    need(not re.search(r"[\x00-\x1f\x7f]", url), "Remove control characters from the URL.")
     parts = urlsplit(url)
-    need(parts.scheme in ("http", "https") and parts.hostname, "Informe uma URL completa com http:// ou https://.")
-    need(parts.username is None and parts.password is None, "Configure as credenciais na aba Autenticação.")
+    need(parts.scheme in ("http", "https") and parts.hostname, "Enter a full URL starting with http:// or https://.")
+    need(parts.username is None and parts.password is None, "Set credentials on the Auth tab.")
     host = parts.hostname.encode("idna").decode("ascii")
     port = parts.port
-    need(port is None or port > 0, "Porta inválida.")
+    need(port is None or port > 0, "Invalid port.")
 
     def pairs(group):
         result = []
@@ -789,7 +789,7 @@ def prepare(state, path, *, with_auth=True):
         authority = f"[{host}]" if ":" in host else host
         target = expand(n["target"]).strip() or f"{authority}:{port or (443 if parts.scheme == 'https' else 80)}"
         need(re.fullmatch(r"(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+):[0-9]+", target)
-             and 0 < int(target.rsplit(":", 1)[1]) <= 65535, "Destino CONNECT inválido. Use host:porta.")
+             and 0 < int(target.rsplit(":", 1)[1]) <= 65535, "Invalid CONNECT target. Use host:port.")
     headers = pairs("headers")
     names = {k.lower() for k, _ in headers}
     source = auth_source(path)
@@ -799,11 +799,11 @@ def prepare(state, path, *, with_auth=True):
         auth = source["auth"]
         if auth["mode"] == "bearer":
             token = expand(auth.get("token", ""))
-            need(token.strip(), "Preencha o token Bearer na configuração de autenticação.")
+            need(token.strip(), "Enter a bearer token on the Auth tab.")
             headers.append(("Authorization", "Bearer " + token))
         elif auth["mode"] == "basic":
             user = expand(auth.get("username", ""))
-            need(":" not in user, "O usuário de Basic Auth contém dois-pontos.")
+            need(":" not in user, "Basic Auth usernames cannot contain a colon.")
             pair = (user + ":" + expand(auth.get("password", ""))).encode()
             headers.append(("Authorization", "Basic " + base64.b64encode(pair).decode("ascii")))
     kind = n["body_kind"]
@@ -819,31 +819,31 @@ def prepare(state, path, *, with_auth=True):
                 pos = variables.source_position(n["body"], exc.pos)
                 line = n["body"].count("\n", 0, pos) + 1
                 column = pos - n["body"].rfind("\n", 0, pos)
-                raise RequestInputError(f"JSON inválido na linha {line}, coluna {column}. {exc.msg}",
+                raise RequestInputError(f"Invalid JSON at line {line}, column {column}. {exc.msg}",
                                         position=pos) from exc
             except (ValueError, RecursionError) as exc:
-                raise ValueError(f"Corpo JSON inválido: {exc}") from exc
+                raise ValueError(f"Invalid JSON body: {exc}") from exc
         body = content.encode()
     elif kind == "form":
         body = urlencode(pairs("form")).encode("ascii")
     elif kind == "file":
         file = n["file"]
-        need(file and Path(file).is_file(), "Selecione um arquivo de corpo disponível neste computador.")
+        need(file and Path(file).is_file(), "Select a local file for the request body.")
     if kind != "none" and "content-type" not in names:
         headers.append(("Content-Type", content_types[kind]))
     for k, v in headers:
-        need(TOKEN.fullmatch(k), "Nome de cabeçalho HTTP inválido: " + k)
-        need(not re.search(r"[\x00-\x08\x0a-\x1f\x7f]", v), "Valor inválido no cabeçalho " + k)
+        need(TOKEN.fullmatch(k), "Invalid HTTP header name: " + k)
+        need(not re.search(r"[\x00-\x08\x0a-\x1f\x7f]", v), "Invalid value for header " + k)
         try:
             v.encode("latin-1")
         except UnicodeEncodeError as exc:
-            raise ValueError("Caractere incompatível com HTTP/1.1 no cabeçalho " + k) from exc
+            raise ValueError("Unsupported HTTP/1.1 character in header " + k) from exc
     if method == "CONNECT" and "host" not in names:
         headers.append(("Host", target))
-    need("transfer-encoding" not in names, f"O {APP} calcula o enquadramento do corpo. Remova Transfer-Encoding.")
+    need("transfer-encoding" not in names, f"Remove the Transfer-Encoding header. {APP} handles message framing automatically.")
     proxy = configured_proxy(state.get("proxy", PROXY_DEFAULTS))
     if proxy and "proxy-authorization" in names:
-        raise ValueError("Use a autenticação em Proxy e remova o cabeçalho Proxy-Authorization da requisição.")
+        raise ValueError("Set up proxy authentication in Proxy and remove the Proxy-Authorization request header.")
     if proxy and proxy.bypasses(host):
         proxy = None
     if proxy:
@@ -887,7 +887,7 @@ class Job:
 
     def check(self):
         if self.cancelled.is_set():
-            raise ValueError("Requisição cancelada.")
+            raise ValueError("Request canceled.")
 
 
 class TunnelTLS:
@@ -916,7 +916,7 @@ class TunnelTLS:
                 elif not self.incoming.eof:
                     self.incoming.write_eof()
                 else:
-                    raise ssl.SSLEOFError("O túnel TLS foi encerrado.")
+                    raise ssl.SSLEOFError("The TLS tunnel closed.")
             except ssl.SSLWantWriteError:
                 self.flush()
             else:
@@ -977,7 +977,7 @@ class HTTPSProxyConnection(http.client.HTTPConnection):
             self.job.check()
             self.sock.do_handshake()
         except ssl.SSLCertVerificationError as exc:
-            raise OSError(f"Certificado do proxy HTTPS inválido. {exc}") from exc
+            raise OSError(f"Invalid HTTPS proxy certificate. {exc}") from exc
         self.job.check()
         if self._tunnel_host:
             self._tunnel()
@@ -987,7 +987,7 @@ class HTTPSProxyConnection(http.client.HTTPConnection):
             try:
                 self.sock.handshake()
             except ssl.SSLCertVerificationError as exc:
-                raise OSError(f"Certificado da API inválido. {exc}") from exc
+                raise OSError(f"Invalid API certificate. {exc}") from exc
 
 
 def perform(req, job):
@@ -1024,7 +1024,7 @@ def perform(req, job):
         upload = open(req.file, "rb") if req.file else None
         size = os.fstat(upload.fileno()).st_size if upload else len(req.body or b"")
         lengths = [v for k, v in req.headers if k.lower() == "content-length"]
-        need(not lengths or lengths == [str(size)], "Content-Length deve corresponder ao tamanho do corpo.")
+        need(not lengths or lengths == [str(size)], "Content-Length must match the request body size.")
         names = {k.lower() for k, _ in req.headers}
         conn.putrequest(req.method, target, skip_host="host" in names, skip_accept_encoding="accept-encoding" in names)
         for k, v in headers:
@@ -1051,14 +1051,14 @@ def perform(req, job):
                         break
                     data.extend(chunk)
                 if len(data) <= PREVIEW_LIMIT and res.length and req.method != "HEAD":
-                    raise OSError("Conexão encerrada com corpo incompleto.")
+                    raise OSError("The connection closed before the entire response body arrived.")
             job.check()
             return Reply(res.status, res.reason, headers, bytes(data[:PREVIEW_LIMIT]),
                          time.perf_counter() - start, len(data) > PREVIEW_LIMIT)
     except Exception as exc:
-        msg = "Requisição cancelada." if job.cancelled.is_set() else str(exc)
+        msg = "Request canceled." if job.cancelled.is_set() else str(exc)
         if req.proxy and "Tunnel connection failed: 407" in msg:
-            msg = "HTTP 407 · O proxy exige autenticação. Confira o usuário e a senha em Proxy."
+            msg = "HTTP 407 · Proxy authentication required. Check your proxy username and password."
         return Reply(error=msg, elapsed=time.perf_counter() - start)
     finally:
         if upload:
@@ -1086,7 +1086,7 @@ def hex_view(data, note=""):
         ascii_text = "".join(chr(b) if 32 <= b < 127 else "." for b in block)
         lines.append(f"{offset:08X}  {block.hex(' '):47}  {ascii_text}")
     if len(sample) < len(data):
-        note = (note + "  Hex limitado aos primeiros 16 KiB.").strip()
+        note = (note + "  Hex preview limited to the first 16 KiB.").strip()
     return BodyView("hex", "\n".join(lines), note)
 
 
@@ -1098,13 +1098,13 @@ def decode_entity(reply, headers):
         if coding in ("", "identity"):
             continue
         if coding not in ("gzip", "deflate"):
-            raise ValueError(f"Codificação {coding} sem decodificador.")
+            raise ValueError(f"Unsupported content encoding: {coding}.")
         decoder = zlib.decompressobj(31 if coding == "gzip" else 15)
         data = decoder.decompress(data, PREVIEW_LIMIT + 1)
         if not decoder.eof and not clipped and len(data) <= PREVIEW_LIMIT:
-            raise ValueError("Fluxo comprimido incompleto.")
+            raise ValueError("Incomplete compressed stream.")
         if decoder.unused_data:
-            raise ValueError("Dados adicionais após o fluxo comprimido.")
+            raise ValueError("Unexpected data after the compressed stream.")
         clipped |= len(data) > PREVIEW_LIMIT
         data = data[:PREVIEW_LIMIT]
     return data, clipped
@@ -1160,14 +1160,14 @@ def decode_text(data, charset, mode):
         return data.decode(charset), ""
     except (UnicodeError, LookupError):
         try:
-            return data.decode(charset, errors="replace"), "A prévia contém caracteres substituídos."
+            return data.decode(charset, errors="replace"), "Some characters could not be decoded and were replaced."
         except (LookupError, UnicodeError):
-            return data.decode("utf-8", errors="replace"), "Charset indisponível. Prévia em UTF-8."
+            return data.decode("utf-8", errors="replace"), "Unsupported character set. Showing a UTF-8 preview."
 
 
 def validate_json(source):
     def invalid(value):
-        raise ValueError(f"Valor JSON inválido ({value}).")
+        raise ValueError(f"Invalid JSON value ({value}).")
     json.loads(source, parse_int=str, parse_float=str, parse_constant=invalid)
 
 
@@ -1186,7 +1186,7 @@ def format_json(source):
         prefix = "\n" + "  " * depth if new_line else (" " if previous == ":" else "")
         length += len(prefix) + len(token)
         if length > PREVIEW_LIMIT:
-            raise ValueError("JSON formatado excede 512 KiB.")
+            raise ValueError("Formatted JSON exceeds 512 KiB.")
         chunks.extend((prefix, token))
         if token in ("{", "["):
             depth += 1
@@ -1206,9 +1206,9 @@ def table_view(mode, content, headers):
             try:
                 validate_json(line)
             except (ValueError, RecursionError) as exc:
-                raise ValueError(f"Registro JSON inválido na linha {i}.") from exc
+                raise ValueError(f"Invalid JSON record on line {i}.") from exc
             rows.append((str(i), line.rstrip("\r\n")))
-        columns = ("Linha", "JSON")
+        columns = ("Line", "JSON")
     else:
         delimiter = "\t" if mode == "tsv" else ","
         if mode == "csv" and ";" in content.partition("\n")[0]:
@@ -1227,8 +1227,8 @@ def table_view(mode, content, headers):
             limited |= len(values) > TABLE_COLUMNS
             rows.append(tuple(values[:TABLE_COLUMNS]))
         width = min(TABLE_COLUMNS, max([1, len(heading), *(len(values) for values in rows)]))
-        columns = tuple(heading[i] if i < len(heading) and heading[i] else f"Coluna {i+1}" for i in range(width))
-    note = f"Tabela limitada a {TABLE_ROWS} linhas e {TABLE_COLUMNS} colunas." if limited else ""
+        columns = tuple(heading[i] if i < len(heading) and heading[i] else f"Column {i+1}" for i in range(width))
+    note = f"Table limited to {TABLE_ROWS} rows and {TABLE_COLUMNS} columns." if limited else ""
     return BodyView(mode, content, note, columns, rows)
 
 
@@ -1239,7 +1239,7 @@ def xml_view(content):
 
     def append(name, value):
         if len(rows) >= 2000 or len(parents) >= 80:
-            raise ValueError("XML excede o limite da árvore (2.000 nós ou 80 níveis).")
+            raise ValueError("XML exceeds the tree limit of 2,000 nodes or 80 levels.")
         rows.append((str(parents[-1]) if parents else "", name, value))
 
     def start(name, attrs):
@@ -1248,27 +1248,27 @@ def xml_view(content):
 
     def text(value):
         if value.strip():
-            append("#texto", value)
+            append("#text", value)
 
     def doctype(*_):
-        raise ValueError("A árvore XML não processa DTD.")
+        raise ValueError("The XML tree viewer does not support DTDs.")
 
     parser.StartElementHandler = start
     parser.EndElementHandler = lambda _: parents.pop()
     parser.CharacterDataHandler = text
     parser.StartDoctypeDeclHandler = doctype
     parser.Parse(content, True)
-    return BodyView("xml", content, columns=("Elemento", "Atributos / valor"), rows=rows)
+    return BodyView("xml", content, columns=("Element", "Attributes / value"), rows=rows)
 
 
 def body_view(reply, requested="auto"):
     if not reply.data:
-        return BodyView("text", "Resposta sem corpo.")
+        return BodyView("text", "Empty response body.")
     headers = Message()
     for k, v in reply.headers:
         headers[k] = v
     mime = headers.get_content_type() if "Content-Type" in headers else ""
-    note = "Prévia limitada aos primeiros 512 KiB." if reply.truncated else ""
+    note = "Preview limited to the first 512 KiB." if reply.truncated else ""
     if requested == "hex":
         return hex_view(reply.data, note)
     if requested == "base64":
@@ -1276,19 +1276,19 @@ def body_view(reply, requested="auto"):
     try:
         data, clipped = decode_entity(reply, headers)
     except (ValueError, zlib.error) as exc:
-        return hex_view(reply.data, f"{exc} Exibindo os bytes recebidos. {note}".strip())
+        return hex_view(reply.data, f"{exc} Showing the received bytes. {note}".strip())
     detected = detect_mode(mime, data)
     mode = detected if requested == "auto" else requested
     if mode == "hex" or (mode == "raw" and detected in ("hex", "png")):
-        return hex_view(reply.data, " ".join(filter(None, ["Corpo binário.", note])))
+        return hex_view(reply.data, " ".join(filter(None, ["Binary response body.", note])))
     if clipped:
-        note = "Prévia limitada aos primeiros 512 KiB."
+        note = "Preview limited to the first 512 KiB."
     if mode == "png":
         size = (int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big"))
         if (not clipped and data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
                 and all(0 < side <= 8192 for side in size) and size[0]*size[1] <= 4_000_000):
             return BodyView("png", image=data, note=f"{size[0]} × {size[1]} px")
-        return hex_view(reply.data, f"PNG incompleto, inválido ou acima do limite de dimensões. {note}".strip())
+        return hex_view(reply.data, f"PNG is incomplete, invalid, or exceeds the size limit. {note}".strip())
     content, warning = decode_text(data, headers.get_content_charset(), detected if mode == "raw" else mode)
     if mode in ("raw", "text") or clipped or warning:
         return BodyView(mode if mode in ("raw", "text") else "raw", content, " ".join(filter(None, (note, warning))))
@@ -1299,7 +1299,7 @@ def body_view(reply, requested="auto"):
             return xml_view(content)
         return table_view(mode, content, headers)
     except (ValueError, RecursionError, csv.Error, expat.ExpatError) as exc:
-        return BodyView("raw", content, f"{VIEW_MODES[mode]} · {exc} Exibindo Raw.")
+        return BodyView("raw", content, f"{VIEW_MODES[mode]} · {exc} Showing the raw response.")
 
 
 def render_body(reply, pretty=True):
