@@ -1,4 +1,4 @@
-"""Verifica o transporte e a autorização do proxy usando apenas servidores de loopback."""
+"""Verify proxy transport and consent using loopback servers."""
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -99,7 +99,7 @@ class StalledHandshake(BaseRequestHandler):
         self.request.settimeout(5)
         self.request.recv(1)
         self.server.started.set()
-        # Lê o restante do ClientHello e espera o cliente encerrar.
+        # Read the rest of the ClientHello and wait for the client to close the connection.
         while self.request.recv(65536):
             pass
 
@@ -108,10 +108,10 @@ def check_cancel(request, started):
     job, results = rota.Job(), []
     worker = threading.Thread(target=lambda: results.append(rota.perform(request, job)), daemon=True)
     worker.start()
-    assert started.wait(3), "Não iniciou a negociação TLS"
+    assert started.wait(3), "The TLS handshake did not start."
     job.cancel()
     worker.join(2)
-    assert not worker.is_alive(), "O cancelamento deixou a negociação TLS bloqueada"
+    assert not worker.is_alive(), "The TLS handshake did not stop after cancellation."
     assert results[0].error == "Request canceled.", results[0]
 
 
@@ -170,7 +170,7 @@ def verify():
         scope.callback(stalled.shutdown)
         request.proxy = rota.Proxy("127.0.0.1", stalled.server_address[1], auth, (), "https")
         check_cancel(request, stalled.started)
-    print("OK TLS independente, isolamento dos cabeçalhos, consentimento HTTP e cancelamento nas duas etapas.")
+    print("Passed independent TLS checks, header isolation, HTTP consent, and cancellation during both handshakes.")
 
 
 if __name__ == "__main__":

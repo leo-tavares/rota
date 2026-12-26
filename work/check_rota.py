@@ -1,4 +1,4 @@
-"""Ensaios locais. Executar com python -B work/check_rota.py."""
+"""Local integration checks. Run python -B work/check_rota.py."""
 import copy
 import gzip
 import json
@@ -118,7 +118,7 @@ def check_proxy(temp, http, https):
                 target = url.path + ("?" + url.query if url.query else "")
                 forwarded = {k: v for k, v in self.headers.items() if k.lower() != "proxy-authorization"}
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                # Este proxy de teste só encaminha ao servidor de loopback criado pelo ensaio.
+                # Forward requests only to this test's loopback server.
                 origin = HTTPConnection("127.0.0.1", http.server_port, timeout=3)
                 try:
                     origin.request("POST", target, body, forwarded)
@@ -198,13 +198,13 @@ def check_proxy(temp, http, https):
     finally:
         proxy.shutdown()
         proxy.server_close()
-    print("OK proxy HTTP, Basic, CONNECT com TLS, 407, exceções e sigilo")
+    print("Passed HTTP proxy, Basic Auth, CONNECT over TLS, 407, bypass rules, and credential isolation.")
 
 
 def core(temp, http, https):
     s = r.initial_state()
     collection, request = r.path_for(s, s["selected"])
-    folder = r.make_node("folder", "serviços")
+    folder = r.make_node("folder", "services")
     sub = r.make_node("folder", "v1")
     collection["children"] = [folder]
     folder["children"].append(sub)
@@ -219,7 +219,7 @@ def core(temp, http, https):
     sub["env"] = env["id"]
     request.update(params=[r.row("k", "a b"), r.row("k", "á"), r.row("omit", "{{missing}}", False)],
                    headers=[r.row("X-Tag", "alpha"), r.row("X-Tag", "beta")],
-                   url="{{base_url}}/saúde?x=1#fragment")
+                   url="{{base_url}}/café?x=1#fragment")
 
     def run():
         reply = r.perform(prepare_authorized(s, path), r.Job())
@@ -237,18 +237,18 @@ def core(temp, http, https):
             view = json.loads(r.render_body(rep))
             assert view["method"] == verb and view["tags"] == ["alpha", "beta"]
             assert view["auth"] == "Bearer sample-value"
-            assert view["url"] == "/sa%C3%BAde?x=1&k=a+b&k=%C3%A1"
-    request.update(method="POST", body_kind="json", body='{"segredo":"{{secret}}"}')
+            assert view["url"] == "/caf%C3%A9?x=1&k=a+b&k=%C3%A1"
+    request.update(method="POST", body_kind="json", body='{"secret":"{{secret}}"}')
     result = json.loads(run().data)
-    assert bytes.fromhex(result["body"]).decode() == '{"segredo":"sample-value"}'
+    assert bytes.fromhex(result["body"]).decode() == '{"secret":"sample-value"}'
     request.update(body_kind="form", form=[r.row("n", "a b")])
     assert bytes.fromhex(json.loads(run().data)["body"]) == b"n=a+b"
     file = temp/"blob.bin"
     file.write_bytes(b"\xfe" * 80000)
     request.update(body_kind="file", file=str(file))
     assert bytes.fromhex(json.loads(run().data)["body"]) == file.read_bytes()
-    request.update(body_kind="text", body="Olá {{host}}")
-    assert bytes.fromhex(json.loads(run().data)["body"]).decode() == "Olá 127.0.0.1"
+    request.update(body_kind="text", body="Hello {{host}}")
+    assert bytes.fromhex(json.loads(run().data)["body"]).decode() == "Hello 127.0.0.1"
     request.update(method="GET", body_kind="none", body="", params=[])
     sub["auth"] = {"mode":"none"}
     assert json.loads(run().data)["auth"] is None
@@ -272,7 +272,7 @@ def core(temp, http, https):
     with patch.dict(os.environ, {"SSL_CERT_FILE":str(temp/"cert.pem")}):
         assert json.loads(run().data)["url"] == "/tls"
     request["url"] = "{{base_url}}/health"
-    print("OK HTTP e HTTPS, verificação TLS, 9 métodos e PROPFIND, autenticações, corpos, status, gzip e limite")
+    print("Passed HTTP, HTTPS, TLS verification, nine methods plus PROPFIND, auth, bodies, status codes, gzip, and size limits.")
 
     for selection in (path, path[:2], path[:1]):
         pkg = r.share_package(s, path=selection)
@@ -296,7 +296,7 @@ def core(temp, http, https):
     env["variables"].append(dict(key="loop", value="{{loop}}", secret=False))
     require_error(lambda: r.Variables(env).expand("{{loop}}"), "circular")
     require_error(lambda: r.Variables(env).expand("{{missing}}"), "Missing variable")
-    print("OK coleções, subpastas, herança, portabilidade, sigilo, colisões e importação atômica")
+    print("Passed collections, subfolders, inheritance, portability, secret handling, conflicts, and atomic import.")
 
 
 def check_auth_boundary(temp, http, https):
@@ -316,7 +316,7 @@ def check_auth_boundary(temp, http, https):
         reply = r.perform(without, r.Job())
     assert reply.status == 200 and json.loads(reply.data)["auth"] is None
     require_error(lambda: r.prepare(state, path), "Authorize")
-    print("OK credencial autorizada por origem e envio opcional sem credencial")
+    print("Passed origin approval and sending without credentials.")
 
 
 def ui(temp, http):
@@ -429,12 +429,12 @@ def ui(temp, http):
     app.send()
     app.send()
     assert "canceled" in app.replies[orig["id"]].error
-    for typ, name in (("folder","Pasta A"), ("folder","Pasta B"), ("request","Nova")):
+    for typ, name in (("folder","Folder A"), ("folder","Folder B"), ("request","New")):
         with patch.object(r, "ask_name", return_value=name):
             app.new(typ)
         root.update()
-    assert [n["name"] for n in app.path] == ["My collection","Pasta A","Pasta B","Nova"]
-    with patch.object(r, "ask_name", return_value="Renomeada"):
+    assert [n["name"] for n in app.path] == ["My collection","Folder A","Folder B","New"]
+    with patch.object(r, "ask_name", return_value="Renamed"):
         app.rename()
     app.path[-1]["auth"] = dict(mode="bearer",token="test-local-secret")
     app.export_selected()
@@ -445,7 +445,7 @@ def ui(temp, http):
         next(w for w in descendants(modal) if isinstance(w,r.ttk.Button) and w.cget("text") == "Save file…").invoke()
     assert r.read_json(out)["roots"][0]["auth"] == {"mode":"bearer", "token":""}
     assert "test-local-secret" not in out.read_text()
-    app.search.set("Renomeada")
+    app.search.set("Renamed")
     root.update()
     assert app.tree.exists(app.selected) and not app.tree.exists(orig["id"])
     app.search.set("")
@@ -469,11 +469,11 @@ def ui(temp, http):
     assert "test-local-secret" not in store.path.read_text()
     stored = r.Workspace(temp/"data")
     assert stored.state["proxy"]["password"] == "local-proxy-test-password"
-    assert r.path_for(stored.state, selected)[-1]["name"] == "Renomeada"
+    assert r.path_for(stored.state, selected)[-1]["name"] == "Renamed"
     assert r.path_for(stored.state, selected)[-1]["auth"]["token"] == "test-local-secret"
     stored.close()
     assert not failures, failures
-    print("OK Tk, envio pelo botão, cancelamento, editor JSON, organização, busca, ambientes, persistência e trava de instância")
+    print("Passed UI checks for sending, canceling, JSON editing, organization, search, environments, persistence, and workspace locking.")
 
 
 with tempfile.TemporaryDirectory(dir=BASE/"work") as tmp:

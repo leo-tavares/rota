@@ -1,4 +1,4 @@
-"""Verifica redação local, escolhas da prévia e o JSON escrito em disco."""
+"""Check local redaction, preview settings, and the exported JSON file."""
 import copy
 import json
 from pathlib import Path
@@ -31,30 +31,30 @@ def core(state):
     request["env"] = alternate
     state["environments"].append(dict(id=alternate, name="QA", variables=[
         dict(key="auth_value", value="{{ credential_alias }}", secret=False),
-        dict(key="credential_alias", value="exemplo-auth", secret=False),
-        dict(key="url_base", value="https://api.example.invalid?token=exemplo-env-url", secret=False),
+        dict(key="credential_alias", value="sample-auth", secret=False),
+        dict(key="url_base", value="https://api.example.invalid?token=sample-env-url", secret=False),
         dict(key="field_name", value="X-Api-Key", secret=False),
-        dict(key="token_from_json", value="exemplo-var", secret=False),
-        dict(key="from_header", value="exemplo-variavel-cabecalho", secret=False),
+        dict(key="token_from_json", value="sample-var", secret=False),
+        dict(key="from_header", value="sample-header-variable", secret=False),
     ]))
     request.update(
-        url=" https://demo:exemplo-userinfo@api.example.invalid/items?access%5Ftoken=exemplo-url&limit=2#id_token=exemplo-fragmento",
-        params=[rota.row("pwd", "exemplo-query"), rota.row("filter", "active")],
-        headers=[rota.row("{{field_name}}", "exemplo-chave-dinamica"),
+        url=" https://demo:sample-userinfo@api.example.invalid/items?access%5Ftoken=sample-url&limit=2#id_token=sample-fragment",
+        params=[rota.row("pwd", "sample-query"), rota.row("filter", "active")],
+        headers=[rota.row("{{field_name}}", "sample-dynamic-key"),
                  rota.row("Authorization", "Bearer {{from_header}}"),
-                 rota.row("X-Auth", "exemplo-x-auth")],
-        form=[rota.row("client_secret", "exemplo-form")],
+                 rota.row("X-Auth", "sample-x-auth")],
+        form=[rota.row("client_secret", "sample-form")],
         body_kind="json",
-        body='{"safe":1,"safe":2,"private_key":"exemplo-chave-privada","items":[{"password":"exemplo-json","refreshToken":"{{token_from_json}}"}]}',
+        body='{"safe":1,"safe":2,"private_key":"sample-private-key","items":[{"password":"sample-json","refreshToken":"{{token_from_json}}"}]}',
     )
     old = copy.deepcopy(state)
     omitted = set()
     exported = rota.share_package(state, path=(root,), omitted=omitted)
     created = rota.path_for(exported, request["id"])[-1]
     safe_json = json.dumps(exported, ensure_ascii=False)
-    for original in ("exemplo-auth", "exemplo-var", "exemplo-userinfo", "exemplo-url", "exemplo-fragmento",
-                     "exemplo-env-url", "exemplo-query", "exemplo-chave-dinamica", "exemplo-form",
-                     "exemplo-json", "exemplo-variavel-cabecalho", "exemplo-chave-privada", "exemplo-x-auth"):
+    for original in ("sample-auth", "sample-var", "sample-userinfo", "sample-url", "sample-fragment",
+                     "sample-env-url", "sample-query", "sample-dynamic-key", "sample-form",
+                     "sample-json", "sample-header-variable", "sample-private-key", "sample-x-auth"):
         assert original not in safe_json, original
     parts = urlsplit(created["url"])
     assert parts.username is None and parse_qs(parts.query, keep_blank_values=True) == {
@@ -65,33 +65,33 @@ def core(state):
     assert len(omitted) >= 9 and "auth_origins" not in exported
     assert state == old
     full = rota.share_package(state, path=(root,), secrets=True)
-    assert "exemplo-json" in json.dumps(full) and "exemplo-auth" in json.dumps(full)
+    assert "sample-json" in json.dumps(full) and "sample-auth" in json.dumps(full)
     rota.import_package(rota.initial_state(), exported)
     return request
 
 
 def interface(root, store, temp):
     request = core(store.state)
-    request.update(body_kind="text", body="mensagem pública e valor-manual")
+    request.update(body_kind="text", body="public message and manual-value")
     app = rota.App(root, store)
     app.export(path=app.path)
     root.update()
     dialog = root.grab_current()
     preview = widget(dialog, tk.Text)
     contents = preview.get("1.0", "end-1c")
-    assert "exemplo-url" not in contents
-    assert "valor-manual" in contents
+    assert "sample-url" not in contents
+    assert "manual-value" in contents
     switch = widget(dialog, ttk.Checkbutton, "Include passwords, tokens, and secret variables")
     switch.invoke()
-    assert "exemplo-url" in preview.get("1.0", "end-1c")
+    assert "sample-url" in preview.get("1.0", "end-1c")
     switch.invoke()
-    assert "exemplo-url" not in preview.get("1.0", "end-1c")
-    start = preview.search("valor-manual", "1.0")
+    assert "sample-url" not in preview.get("1.0", "end-1c")
+    start = preview.search("manual-value", "1.0")
     assert start
-    preview.tag_add("sel", start, f"{start}+{len('valor-manual')}c")
+    preview.tag_add("sel", start, f"{start}+{len('manual-value')}c")
     widget(dialog, ttk.Button, "Redact selection").invoke()
     sanitized = preview.get("1.0", "end-1c")
-    assert "valor-manual" not in sanitized and "[redacted]" in sanitized
+    assert "manual-value" not in sanitized and "[redacted]" in sanitized
     if "--capture" in sys.argv:
         from preview import capture
         root.update()
@@ -100,7 +100,7 @@ def interface(root, store, temp):
     with patch.object(rota.filedialog, "asksaveasfilename", return_value=str(output)):
         widget(dialog, ttk.Button, "Save file…").invoke()
     assert rota.read_json(output) == json.loads(sanitized)
-    assert request["body"] == "mensagem pública e valor-manual"
+    assert request["body"] == "public message and manual-value"
     request.update(body_kind="json", body='{"code":876543,"status":"ok"}')
     app.export(path=app.path)
     dialog = root.grab_current()
@@ -125,4 +125,4 @@ if __name__ == "__main__":
         finally:
             if not store.lock.closed:
                 store.close()
-    print("OK redação de URL, cabeçalhos, parâmetros, formulário, corpo, ambiente e prévia")
+    print("Passed redaction checks for URLs, headers, parameters, forms, bodies, environments, and previews.")

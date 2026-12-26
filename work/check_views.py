@@ -1,4 +1,4 @@
-"""Testes dos visualizadores. Executar da raiz com py -B work/check_views.py."""
+"""Response viewer tests. Run py -B work/check_views.py from the repository root."""
 import base64
 import codecs
 import gzip
@@ -41,10 +41,10 @@ class ResponseViews(unittest.TestCase):
 
     def test_csv_quotes_newlines_and_header(self):
         rep = reply("text/csv; header=present; charset=iso-8859-1",
-                    'id,nome,nota\r\n1,"Ana, M.","Olá\r\nde novo"\r\n2,"A ""B""",\r\n'.encode("latin1"))
+                    'id,name,note\r\n1,"Ana, M.","Café\r\nmenu"\r\n2,"A ""B""",\r\n'.encode("latin1"))
         view = r.body_view(rep)
-        self.assertEqual(view.columns, ("id", "nome", "nota"))
-        self.assertEqual(view.rows, [("1", "Ana, M.", "Olá\r\nde novo"), ("2", 'A "B"', "")])
+        self.assertEqual(view.columns, ("id", "name", "note"))
+        self.assertEqual(view.rows, [("1", "Ana, M.", "Café\r\nmenu"), ("2", 'A "B"', "")])
         self.assertEqual(view.text, rep.data.decode("latin1"))
         rep = reply("text/csv; header=absent", b"1;A\n2;B\n")
         self.assertEqual(r.body_view(rep).rows, [("1","A"),("2","B")])
@@ -64,8 +64,8 @@ class ResponseViews(unittest.TestCase):
         self.assertEqual(view.text.encode(), large.data)
 
     def test_xml_tree_and_fallback(self):
-        rep = reply("application/soap+xml", '<?xml version="1.0" encoding="ISO-8859-1"?><s:r xmlns:s="u">Olá<b n="2"/>fim</s:r>'.encode("latin1"))
-        self.assertEqual(r.body_view(rep).rows, [("","s:r",'xmlns:s="u"'),("1","#text","Olá"),("1","b",'n="2"'),("1","#text","fim")])
+        rep = reply("application/soap+xml", '<?xml version="1.0" encoding="ISO-8859-1"?><s:r xmlns:s="u">Café<b n="2"/>end</s:r>'.encode("latin1"))
+        self.assertEqual(r.body_view(rep).rows, [("","s:r",'xmlns:s="u"'),("1","#text","Café"),("1","b",'n="2"'),("1","#text","end")])
         for data in (b"<one><two></one>", b"<!DOCTYPE r><r/>"):
             view = r.body_view(reply("text/xml",data))
             self.assertEqual(view.mode,"raw")
@@ -76,7 +76,7 @@ class ResponseViews(unittest.TestCase):
         for mime in ("text/html", "text/markdown", "application/yaml", "application/javascript"):
             self.assertEqual(r.body_view(reply(mime,b"<tag>text</tag>")).mode, "text")
         self.assertEqual(r.body_view(reply("",b"\xff\xd8\xff")).mode, "hex")
-        self.assertEqual(r.body_view(reply("", "Árvore".encode("utf-16"))).text, "Árvore")
+        self.assertEqual(r.body_view(reply("", "Résumé".encode("utf-16"))).text, "Résumé")
         self.assertEqual(r.body_view(reply("application/json; charset=UTF-8", codecs.BOM_UTF8+b"{}")).mode,"json")
         self.assertTrue(r.body_view(reply("text/plain; charset=unknown",b"abc")).note)
         self.assertTrue(r.body_view(reply("text/plain",b"\xfe")).note)

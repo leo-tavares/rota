@@ -1,4 +1,4 @@
-"""Verifica a aparência e a interação das barras ttk em janelas reais do Rota."""
+"""Check ttk scrollbar appearance and behavior in Rota windows."""
 import sys
 import tempfile
 import tkinter as tk
@@ -30,7 +30,7 @@ def exercise(root, bar, view, prefix):
     def point(along, across):
         return (across, along) if vertical else (along, across)
 
-    # Testa também a margem do indicador, que faz parte da área de arraste.
+    # The margin around the thumb should also respond to dragging.
     names = [bar.identify(*point(i, 1)) for i in range(length)]
     thumb = f"Rota.{prefix}{direction}.Scrollbar.thumb"
     rail = f"Rota.{prefix}Scrollbar.trough"
@@ -58,9 +58,9 @@ def verify():
         collection = store.state["roots"][0]
         request = collection["children"][0]
         for i in range(60):
-            collection["children"].append(rota.make_node("request", f"Item {i:02} " + "extenso " * 10))
+            collection["children"].append(rota.make_node("request", f"Item {i:02} " + "extended " * 10))
         for i in range(45):
-            store.state["environments"].append(dict(id=rota.uid(), name=f"Ambiente {i:02}", variables=[]))
+            store.state["environments"].append(dict(id=rota.uid(), name=f"Environment {i:02}", variables=[]))
         request["params"] = [rota.row(f"campo_{i}", str(i)) for i in range(50)]
         app = rota.App(root, store)
         try:
@@ -78,7 +78,7 @@ def verify():
             assert canvas.yview()[0] > 0
 
             app.remember(app.selected, rota.Reply(status=200, reason="OK", data=("\n".join(
-                f"Linha {i:02} " + "texto " * 80 for i in range(80))).encode(),
+                f"Line {i:02} " + "text " * 80 for i in range(80))).encode(),
                 headers=[("Content-Type", "text/plain")]))
             app.set_body_mode("raw")
             root.update()
@@ -130,7 +130,7 @@ def verify():
             root.tk.call("ttk::combobox::Unpost", str(box))
         finally:
             app.close()
-    print("OK rolagem vertical e horizontal, arraste pela margem, clique de página, ocultação e seletores.")
+    print("Passed scrolling on both axes, dragging, page jumps, auto-hide, and dropdown checks.")
 
 
 if __name__ == "__main__":

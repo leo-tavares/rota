@@ -1,4 +1,4 @@
-"""Fluxos de edição e inspeção pela interface, em um espaço de trabalho temporário."""
+"""Exercise the request editor and response viewer in a temporary workspace."""
 import json
 from pathlib import Path
 import sys
@@ -27,7 +27,7 @@ def click(parent, caption):
 
 
 def prepare_authorized(state, path):
-    """Consente apenas para os destinos explícitos das requisições de teste."""
+    """Approve only the origins specified in the test fixtures."""
     try:
         return r.prepare(state, path)
     except r.AuthOriginRequired as exc:
@@ -46,17 +46,17 @@ def verify(tmp):
         root.update()
         req = app.path[-1]
         env = store.state["environments"][0]
-        req["url"] = "{{base_url}}/{{recurso}}"
+        req["url"] = "{{base_url}}/{{resource}}"
         click(app.content, "Send")
         assert "Local" in app.replies[req["id"]].error
         click(app.response, "Edit variable")
         win = root.grab_current()
         assert "readonly" in widgets(win, ttk.Entry)[0].state()
-        widgets(win, ttk.Entry)[1].insert(0, "produtos")
+        widgets(win, ttk.Entry)[1].insert(0, "products")
         click(win, "Save")
-        assert r.prepare(store.state, app.path).target == "/produtos"
-        env["variables"].append(dict(key="linhas", value="1,\n2", secret=False))
-        req.update(body_kind="json", body='{"a":[{{linhas}}],\n"b":?}')
+        assert r.prepare(store.state, app.path).target == "/products"
+        env["variables"].append(dict(key="lines", value="1,\n2", secret=False))
+        req.update(body_kind="json", body='{"a":[{{lines}}],\n"b":?}')
         app.send()
         assert app.page == "body" and app.body_text.index("insert") == "2.4"
         app.body_text.delete("insert")
@@ -64,11 +64,11 @@ def verify(tmp):
         root.update()
         assert json.loads(r.prepare(store.state, app.path).body) == {"a":[1,2],"b":3}
 
-        folder = r.make_node("folder", "Equipe")
+        folder = r.make_node("folder", "Team")
         collection = app.path[0]
         collection["children"] = [folder]
         folder["children"] = [req]
-        folder.update(env=env["id"], auth=dict(mode="bearer", token="exemplo"))
+        folder.update(env=env["id"], auth=dict(mode="bearer", token="example"))
         app.select(req["id"])
         with patch.object(app, "menu") as popup:
             app.item_menu()
@@ -77,11 +77,11 @@ def verify(tmp):
         assert folder["children"] == [req,clone] and req["id"] != clone["id"]
         assert prepare_authorized(store.state, app.path) == prepare_authorized(store.state, r.path_for(store.state,req["id"]))
         root.clipboard_clear()
-        root.clipboard_append("limit=20&tag=a&tag=b&texto=ol%C3%A1+mundo")
+        root.clipboard_append("limit=20&tag=a&tag=b&text=caf%C3%A9+menu")
         widgets(app.editor,ttk.Entry)[0].event_generate("<<Paste>>")
         root.update()
         assert [(v["key"],v["value"]) for v in clone["params"]] == [
-            ("limit","20"),("tag","a"),("tag","b"),("texto","olá mundo")]
+            ("limit","20"),("tag","a"),("tag","b"),("text","café menu")]
         assert req["params"] == [r.row()]
         app.set_page("headers")
         root.clipboard_clear()
@@ -89,14 +89,14 @@ def verify(tmp):
         click(app.editor,"Bulk paste")
         assert clone["headers"] == [r.row("X-Test","a:b"),r.row("X-Test","c")]
         root.clipboard_clear()
-        root.clipboard_append("X-Test: parcial\ninválido")
+        root.clipboard_append("X-Test: partial\ninvalid")
         with patch.object(r.messagebox,"showerror") as failure:
             click(app.editor,"Bulk paste")
             assert failure.called
         assert len(clone["headers"]) == 2
 
         reply = r.Reply(status=200, reason="OK", headers=[("Content-Type","application/json")],
-                        data=b'{"accessToken":"demo.abc.xyz","results":["Nome","nome"]}')
+                        data=b'{"accessToken":"demo.abc.xyz","results":["Name","name"]}')
         app.remember(clone["id"], reply)
         app.draw_response()
         target = app.search_target
@@ -105,12 +105,12 @@ def verify(tmp):
         target.event_generate("<Control-f>")
         root.update()
         search = app.response_search
-        search.input.insert(0, "nome")
-        assert target.get(*search.match) == "Nome"
+        search.input.insert(0, "name")
+        assert target.get(*search.match) == "Name"
         search.input.event_generate("<Return>")
-        assert target.get(*search.match) == "nome"
+        assert target.get(*search.match) == "name"
         search.input.event_generate("<Shift-Return>")
-        assert target.get(*search.match) == "Nome"
+        assert target.get(*search.match) == "Name"
         search.input.event_generate("<Escape>")
         assert not search.bar.winfo_exists()
         start = target.search("demo.abc.xyz","1.0")
@@ -124,21 +124,21 @@ def verify(tmp):
         click(win,"Save")
         record = next(v for v in env["variables"] if v["key"]=="access_token")
         assert record == dict(key="access_token",value="demo.abc.xyz",secret=True)
-        app.variable_dialog("access_token","outra")
+        app.variable_dialog("access_token","other")
         win=root.grab_current()
         with patch.object(r.messagebox,"askyesno",return_value=False):
             click(win,"Save")
         click(win,"Cancel")
         assert record["value"] == "demo.abc.xyz"
         assert "demo.abc.xyz" not in json.dumps(r.share_package(store.state,path=app.path))
-        # Busca encontra inclusive texto em uma tabela.
+        # Search should also find text in a table.
         app.remember(clone["id"],r.Reply(status=200,headers=[("Content-Type","text/csv")],data=b"a,b\nc,d"))
         app.draw_response()
         app.find_in_response()
         app.response_search.input.insert(0,"d")
         assert app.search_target.item(app.search_target.selection()[0],"values") == ("c","d")
         app.close_response_search()
-        # Sem ambiente ativo, cancelar a correção não cria dados; salvar vincula só a cópia.
+        # Cancel leaves the workspace untouched. Saving links the new environment only to the copy.
         clone["env"]="none"
         app.send()
         click(app.response,"Edit variable")
@@ -164,4 +164,4 @@ def verify(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         verify(Path(directory))
-    print("OK correções, duplicação, colagem, busca e variáveis de resposta.")
+    print("Passed request fixes, duplication, bulk paste, search, and response variables.")

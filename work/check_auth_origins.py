@@ -1,4 +1,4 @@
-"""Verifica as decisões de autenticação sem acessar serviços externos."""
+"""Check origin approvals without contacting external services."""
 import json
 import sys
 import tempfile
@@ -17,7 +17,7 @@ def pending(state, path):
         r.prepare(state, path)
     except r.AuthOriginRequired as error:
         return error
-    raise AssertionError("A origem deve exigir autorização explícita.")
+    raise AssertionError("This origin requires explicit approval.")
 
 
 def check_policy():
@@ -43,7 +43,7 @@ def check_policy():
         request["url"] = url
         assert pending(state, path).origin != approval.origin
     request["url"] = "{{base_url}}/orders"
-    second = dict(id=r.uid(), name="Outro", variables=environment["variables"])
+    second = dict(id=r.uid(), name="Other", variables=environment["variables"])
     state["environments"].append(second)
     request["env"] = second["id"]
     assert pending(state, path).scope != approval.scope
@@ -54,7 +54,7 @@ def check_policy():
     except ValueError as error:
         assert not isinstance(error, r.AuthOriginRequired) and "origin" in str(error)
     else:
-        raise AssertionError("Host divergente deve impedir autenticação.")
+        raise AssertionError("A mismatched Host header must block authentication.")
     request["headers"] = []
     request["method"] = "CONNECT"
     request["target"] = "sandbox.example.test:443"
@@ -63,7 +63,7 @@ def check_policy():
     except ValueError as error:
         assert not isinstance(error, r.AuthOriginRequired) and "origin" in str(error)
     else:
-        raise AssertionError("CONNECT divergente deve impedir autenticação.")
+        raise AssertionError("A mismatched CONNECT target must block authentication.")
     request["method"] = "GET"
     request["target"] = ""
     package = r.share_package(state, path=path, secrets=True)
@@ -116,4 +116,4 @@ def check_dialog():
 if __name__ == "__main__":
     check_policy()
     check_dialog()
-    print("OK proteção por origem, autorização local, cancelamento e envio sem credencial.")
+    print("Passed origin checks, local approvals, cancellation, and sending without credentials.")
