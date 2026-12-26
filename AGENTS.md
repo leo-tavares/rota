@@ -1,3 +1,3 @@
 # Rota
 
-Responda de forma concisa e objetiva. Consulte o [guia do projeto](outputs/AGENTS.md) ao trabalhar no cliente ou nos testes.
+Keep responses concise and direct. Read the [project guide](outputs/AGENTS.md) before working on the client or its tests.

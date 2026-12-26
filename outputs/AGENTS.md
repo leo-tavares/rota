@@ -1,43 +1,47 @@
 # Rota
 
-Cliente HTTP de desktop para desenvolvedores. A interface é em português do Brasil. Responda de forma concisa e objetiva e aprofunde quando solicitado.
+Rota is a desktop HTTP client for developers. Use US English for the interface, code comments, documentation, and examples. Keep responses concise and provide more detail when asked.
 
-## Executar e localizar o código
+## Running the app
 
-O aplicativo distribuído é um único script, `rota.py`, com Python 3.10+ e Tkinter. A plataforma inicial é Windows 11. Na pasta do script, execute `py rota.py`. A aplicação usa a biblioteca padrão.
+Rota ships as a single Python script for Windows 11. Use Python 3.10 or later with Tkinter. Run `py rota.py` from the script’s directory. The app uses only the Python standard library.
 
-Na área de desenvolvimento, o script e este guia ficam em `outputs/`. O diretório irmão `work/` contém os testes e as prévias de desenvolvimento.
+The script and this guide live in `outputs/`. The sibling directory `work/` contains the test scripts.
 
-| Onde alterar | Responsabilidade |
+## Code map
+
+| Component | Responsibility |
 | --- | --- |
-| `Theme`, `configure_styles`, `configure_controls`, `configure_scrollbars` | Paleta, tipografia, raios dos cantos e estados dos controles Tk/ttk. Os elementos visuais são gerados por janela principal e reutilizados pelos widgets. |
-| `make_node`, `env_for`, `auth_for`, `Variables` | Hierarquia de coleções, pastas e requisições, herança e expansão de `{{variavel}}`. |
-| `Workspace`, `validate`, `share_package`, `import_package` | Persistência local, validação e intercâmbio JSON versão 1. |
-| `prepare`, `perform`, `Job`, `Reply` | Montagem da requisição, transporte HTTP/HTTPS, cancelamento e captura dos bytes da resposta. |
-| `ProxyWindow`, `configured_proxy`, `Proxy` | Rascunho da configuração, validação e escolha entre proxy HTTP e conexão direta. |
-| `body_view`, `BodyView`, `VIEW_MODES` | Detecção de formato e preparação de texto, tabela, árvore ou imagem. Funcionam sem criar janelas. |
-| `App.draw_response`, `response_table` | Seletor de visualização, widgets e cópia. Todo acesso a Tk ocorre na thread da interface. |
+| `Theme`, `configure_styles`, `configure_controls`, `configure_scrollbars` | Define colors, fonts, corner radii, and control states. Widgets in the same Tk window share visual assets. |
+| `make_node`, `env_for`, `auth_for`, `Variables` | Manage the collection hierarchy, resolve inherited settings, and expand `{{variable}}` references. |
+| `Workspace`, `validate`, `share_package`, `import_package` | Save local data, validate input, and import and export version 1 JSON packages. |
+| `prepare`, `perform`, `Job`, `Reply` | Build requests, handle HTTP and HTTPS connections, cancel requests, and capture response bytes. |
+| `ProxyWindow`, `configured_proxy`, `Proxy` | Edit and validate settings and determine whether to connect directly or through a proxy. |
+| `body_view`, `BodyView`, `VIEW_MODES` | Detect response formats and prepare text, tables, trees, or images without creating windows. |
+| `App.draw_response`, `response_table` | Render the selected view and handle copying. Keep all Tk calls on the UI thread. |
 
-## Respostas
+## Response previews
 
-- Use `Content-Type` para escolher a visualização automática. Reconheça os sufixos `+json` e `+xml` usados por APIs. O seletor manual atende servidores com metadados incorretos.
-- JSON mantém chaves repetidas, escapes e a grafia dos números. JSON Lines/NDJSON exibe um registro por linha. XML apresenta elementos, atributos e texto em árvore.
-- CSV e TSV usam o leitor CSV da biblioteca padrão. A primeira linha vira título quando o MIME declara `header=present`. Nos demais casos, ela permanece entre os dados. Campos entre aspas podem conter separadores e quebras de linha.
-- Texto aplica quebra visual de linha. Raw mostra o texto decodificado com o espaçamento original. HTML, Markdown, YAML e JavaScript aparecem como código-fonte. PNG tem prévia de imagem.
-- Hex e Base64 representam os bytes de `Reply.data`, após a remoção do enquadramento HTTP e antes da descompressão de conteúdo. Os modos de conteúdo interpretam gzip e deflate. A ação Copiar nas tabelas e na árvore retorna a fonte decodificada.
-- A captura e a descompressão têm limite de 512 KiB. A tabela exibe até 500 registros e 64 colunas. O Hex exibe os primeiros 16 KiB. A interface informa quando a prévia está incompleta. Ao adicionar formatos, preserve o acesso à fonte ou aos bytes quando a interpretação falhar.
+- Use `Content-Type` for automatic detection, including the `+json` and `+xml` suffixes. Keep the manual selector available for servers that send incorrect metadata.
+- Preserve duplicate keys, escape sequences, and the original representation of numbers when formatting JSON. Show one record per row for JSON Lines (NDJSON). Display XML elements, attributes, and text in a tree.
+- Use the standard library’s CSV reader for CSV and TSV. Treat the first row as a header only when the media type specifies `header=present`. Quoted fields can contain delimiters and line breaks.
+- Text wraps long lines. Raw preserves the decoded text’s spacing. Display HTML, Markdown, YAML, and JavaScript as source code. Preview PNG files as images.
+- Hex and Base64 show the bytes in `Reply.data` after HTTP framing is removed and before content decompression. Content views support gzip and deflate. Copying a table or tree returns the decoded source.
+- Limit capture and decompression to 512 KiB each, tables to 500 rows and 64 columns, and hex previews to the first 16 KiB. Tell users when a preview is incomplete. If parsing fails, keep the source or captured bytes accessible.
 
-## Dados e compatibilidade
+## Storage and compatibility
 
-O espaço de trabalho usa `%LOCALAPPDATA%/RelayHTTP/workspace.json`, protegido pela DPAPI da conta Windows. A gravação é atômica. Os identificadores de dados `relay-dpapi` e `relay-http` preservam a compatibilidade com espaços de trabalho e coleções do Relay. Os arquivos de compartilhamento são JSON portável. Preserve as referências herdadas ao exportar uma subárvore, a ocultação padrão de segredos, a edição da prévia e a remarcação de identificadores durante a importação. Aplique a ocultação e a edição a uma cópia da coleção.
+Rota writes `%LOCALAPPDATA%\RelayHTTP\workspace.json` atomically and uses Windows DPAPI to protect it under the current user’s account. Retain the `relay-dpapi` and `relay-http` identifiers for compatibility with existing workspaces and collections.
 
-As respostas recentes ficam em memória. Mudanças de visualização não devem alterar os bytes capturados, as requisições salvas ou os arquivos de compartilhamento.
+When exporting a folder or request, preserve its inherited settings. Apply default redaction and manual edits to a copy. Assign new IDs on import and update references accordingly.
 
-As chaves opcionais `auth_origins` e `proxy` são locais ao espaço de trabalho. A primeira vincula a autorização de uso das credenciais à origem confirmada. A ausência de `proxy` indica conexão direta. Preserve o isolamento das credenciais e das verificações de certificado do proxy e da API, inclusive em CONNECT. A autenticação Basic em proxy HTTP exige confirmação explícita. Arquivos de compartilhamento podem ser importados sem alterar essas preferências locais.
+Recent responses live in memory. Switching views must preserve captured bytes, saved requests, and shared files.
 
-## Validar no Windows
+The optional `auth_origins` and `proxy` settings belong to the local workspace. The first records approved origins for credentials. If `proxy` is absent, connect directly. Keep proxy credentials and certificate checks separate from API credentials and certificate checks, including during CONNECT. Require explicit consent for Basic Auth over an HTTP proxy. Imports must preserve local approvals and proxy settings.
 
-Execute estes comandos na pasta que contém `outputs/` e `work/`.
+## Testing on Windows
+
+Run these commands from the repository root.
 
 ```powershell
 py -B work/check_views.py
@@ -49,13 +53,15 @@ py -B work/check_rota.py
 py -B work/check_proxy_tls.py
 ```
 
-Os cinco primeiros comandos verificam formatos de resposta, edição, busca, variáveis, autorização por origem, prévia de exportação e rolagem sem rede. Os dois últimos usam destinos locais para verificar envio, persistência, compartilhamento e TLS com proxy. Os testes de TLS usam o OpenSSL do Git for Windows.
+The first five scripts check response formats, editing, search, variables, origin approvals, export previews, and scrolling offline. The last two use local servers to verify request handling, persistence, sharing, and TLS through a proxy. TLS tests use OpenSSL from Git for Windows.
 
-Para verificar uma mudança de interface, envie uma requisição pelo botão **Enviar**, alterne entre **Corpo** e **Cabeçalhos**, escolha um formato manual e confira **Copiar**. Para um novo formato, cubra também um exemplo inválido ou truncado.
+Run `py -B work/check_dummyjson_example.py` to check the sample collection offline. Add `--live` to send requests to DummyJSON.
 
-## Referências
+For UI changes, click **Send**, switch between **Body** and **Headers**, select a format manually, and check **Copy**. When adding a response format, include an invalid or truncated example.
 
-- Seleção de formatos na inspeção de respostas. [Postman](https://learning.postman.com/docs/use/send-requests/response-data/responses/)
-- Delimitadores, campos entre aspas e cabeçalho opcional. [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180)
-- Tipos de mídia que compartilham uma sintaxe. [RFC 6839](https://www.rfc-editor.org/rfc/rfc6839)
-- Registros JSON por linha. [JSON Lines](https://jsonlines.org/)
+## References
+
+- [Postman response viewer](https://learning.postman.com/docs/use/send-requests/response-data/responses/)
+- [RFC 4180 — CSV delimiters, quoting, and optional headers](https://www.rfc-editor.org/rfc/rfc4180)
+- [RFC 6839 — Structured syntax suffixes](https://www.rfc-editor.org/rfc/rfc6839)
+- [JSON Lines format](https://jsonlines.org/)
