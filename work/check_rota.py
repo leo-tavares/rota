@@ -351,7 +351,7 @@ def ui(temp, http):
     assert dialog.error.winfo_ismapped() and "proxy" not in app.state
     dialog.values["allow_plain_auth"].set(True)
     dialog.apply()
-    assert app.proxy_button.cget("text") == "Proxy ativo"
+    assert app.proxy_button.cget("text") == "Proxy on"
     assert "local-proxy-test-password" not in store.path.read_text()
     dialog = app.open_proxy()
     assert dialog.values["host"].get() == "localhost"
@@ -361,7 +361,7 @@ def ui(temp, http):
     dialog.values["host"].set("localhost")
     dialog.values["enabled"].set(False)
     dialog.apply()
-    assert app.proxy_button.cget("text") == "Proxy desativado"
+    assert app.proxy_button.cget("text") == "Proxy off"
     for key in ("headers","body","auth","env","params"):
         app.set_page(key)
         root.update()
@@ -408,7 +408,7 @@ def ui(temp, http):
     for mode in ("hex", "base64"):
         app.set_body_mode(mode)
         root.update()
-        btn = next(w for w in descendants(app.response) if isinstance(w,r.ttk.Button) and w.cget("text") == "Copiar")
+        btn = next(w for w in descendants(app.response) if isinstance(w,r.ttk.Button) and w.cget("text") == "Copy")
         btn.invoke()
         assert root.clipboard_get() == r.body_view(app.replies[app.selected],mode).text
     pixels = tk.PhotoImage(master=root,width=2,height=2)
@@ -433,7 +433,7 @@ def ui(temp, http):
         with patch.object(r, "ask_name", return_value=name):
             app.new(typ)
         root.update()
-    assert [n["name"] for n in app.path] == ["Minha coleção","Pasta A","Pasta B","Nova"]
+    assert [n["name"] for n in app.path] == ["My collection","Pasta A","Pasta B","Nova"]
     with patch.object(r, "ask_name", return_value="Renomeada"):
         app.rename()
     app.path[-1]["auth"] = dict(mode="bearer",token="test-local-secret")
@@ -442,7 +442,7 @@ def ui(temp, http):
     modal = next(w for w in root.winfo_children() if isinstance(w, tk.Toplevel))
     out = temp/"req.relay.json"
     with patch.object(r.filedialog,"asksaveasfilename",return_value=str(out)):
-        next(w for w in descendants(modal) if isinstance(w,r.ttk.Button) and w.cget("text") == "Salvar arquivo…").invoke()
+        next(w for w in descendants(modal) if isinstance(w,r.ttk.Button) and w.cget("text") == "Save file…").invoke()
     assert r.read_json(out)["roots"][0]["auth"] == {"mode":"bearer", "token":""}
     assert "test-local-secret" not in out.read_text()
     app.search.set("Renomeada")

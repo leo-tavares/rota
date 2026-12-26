@@ -47,13 +47,13 @@ def verify(tmp):
         req = app.path[-1]
         env = store.state["environments"][0]
         req["url"] = "{{base_url}}/{{recurso}}"
-        click(app.content, "Enviar")
+        click(app.content, "Send")
         assert "Local" in app.replies[req["id"]].error
-        click(app.response, "Editar variável")
+        click(app.response, "Edit variable")
         win = root.grab_current()
         assert "readonly" in widgets(win, ttk.Entry)[0].state()
         widgets(win, ttk.Entry)[1].insert(0, "produtos")
-        click(win, "Salvar")
+        click(win, "Save")
         assert r.prepare(store.state, app.path).target == "/produtos"
         env["variables"].append(dict(key="linhas", value="1,\n2", secret=False))
         req.update(body_kind="json", body='{"a":[{{linhas}}],\n"b":?}')
@@ -72,7 +72,7 @@ def verify(tmp):
         app.select(req["id"])
         with patch.object(app, "menu") as popup:
             app.item_menu()
-            dict(popup.call_args.args[0])["Duplicar"]()
+            dict(popup.call_args.args[0])["Duplicate"]()
         clone = app.path[-1]
         assert folder["children"] == [req,clone] and req["id"] != clone["id"]
         assert prepare_authorized(store.state, app.path) == prepare_authorized(store.state, r.path_for(store.state,req["id"]))
@@ -86,12 +86,12 @@ def verify(tmp):
         app.set_page("headers")
         root.clipboard_clear()
         root.clipboard_append("X-Test: a:b\r\nX-Test: c")
-        click(app.editor,"Colar em bloco")
+        click(app.editor,"Bulk paste")
         assert clone["headers"] == [r.row("X-Test","a:b"),r.row("X-Test","c")]
         root.clipboard_clear()
         root.clipboard_append("X-Test: parcial\ninválido")
         with patch.object(r.messagebox,"showerror") as failure:
-            click(app.editor,"Colar em bloco")
+            click(app.editor,"Bulk paste")
             assert failure.called
         assert len(clone["headers"]) == 2
 
@@ -117,18 +117,18 @@ def verify(tmp):
         target.tag_add("sel",start,start+"+12c")
         with patch.object(app, "menu") as popup:
             app.selected_value_menu(SimpleNamespace(widget=target))
-            dict(popup.call_args.args[0])["Salvar no ambiente…"]()
+            dict(popup.call_args.args[0])["Save to environment…"]()
         win = root.grab_current()
         key, value = widgets(win, ttk.Entry)
         assert key.get()=="access_token" and value.get()=="demo.abc.xyz" and value.cget("show")
-        click(win,"Salvar")
+        click(win,"Save")
         record = next(v for v in env["variables"] if v["key"]=="access_token")
         assert record == dict(key="access_token",value="demo.abc.xyz",secret=True)
         app.variable_dialog("access_token","outra")
         win=root.grab_current()
         with patch.object(r.messagebox,"askyesno",return_value=False):
-            click(win,"Salvar")
-        click(win,"Cancelar")
+            click(win,"Save")
+        click(win,"Cancel")
         assert record["value"] == "demo.abc.xyz"
         assert "demo.abc.xyz" not in json.dumps(r.share_package(store.state,path=app.path))
         # Busca encontra inclusive texto em uma tabela.
@@ -141,13 +141,13 @@ def verify(tmp):
         # Sem ambiente ativo, cancelar a correção não cria dados; salvar vincula só a cópia.
         clone["env"]="none"
         app.send()
-        click(app.response,"Editar variável")
-        click(root.grab_current(),"Cancelar")
+        click(app.response,"Edit variable")
+        click(root.grab_current(),"Cancel")
         assert clone["env"]=="none" and len(store.state["environments"])==1
-        click(app.response,"Editar variável")
+        click(app.response,"Edit variable")
         win=root.grab_current()
         widgets(win,ttk.Entry)[1].insert(0,"http://localhost:8081")
-        click(win,"Salvar")
+        click(win,"Save")
         assert r.env_for(store.state,app.path)[0] != env["id"] and req["env"]=="inherit"
         root.update()
         assert not errors, errors

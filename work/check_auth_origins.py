@@ -95,13 +95,13 @@ def check_dialog():
 
         sent = []
         with patch.object(r, "perform", side_effect=lambda req, job: sent.append(req) or r.Reply(status=200)):
-            for caption, expected in (("Cancelar", 0), ("Enviar sem credencial", 1), ("Autorizar esta origem", 2)):
+            for caption, expected in (("Cancel", 0), ("Send without credentials", 1), ("Authorize this origin", 2)):
                 choose(caption)
                 app.send()
                 while app.jobs:
                     root.update()
                 assert len(sent) == expected and not errors, (caption, errors)
-                assert bool(app.state.get("auth_origins")) == (caption == "Autorizar esta origem")
+                assert bool(app.state.get("auth_origins")) == (caption == "Authorize this origin")
         assert not any(k.lower() == "authorization" for k, _ in sent[0].headers)
         assert any(k.lower() == "authorization" for k, _ in sent[1].headers)
         app.close()

@@ -119,11 +119,11 @@ def check_auth(app, paths, variables, live):
                 text.tag_add("sel", start, f"{start}+{len(data[key])}c")
                 with patch.object(app, "menu") as menu:
                     app.selected_value_menu(SimpleNamespace(widget=text))
-                    dict(menu.call_args.args[0])["Salvar no ambiente…"]()
+                    dict(menu.call_args.args[0])["Save to environment…"]()
                 dialog = app.root.grab_current()
                 assert widgets(dialog, ttk.Entry)[0].get() == var["key"]
                 with patch.object(rota.messagebox, "askyesno", return_value=True):
-                    click(dialog, "Salvar")
+                    click(dialog, "Save")
                 assert var["value"] == data[key] and var["secret"]
         if expected >= 400:
             assert data["message"] and "accessToken" not in data and "refreshToken" not in data

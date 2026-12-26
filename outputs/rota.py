@@ -52,9 +52,9 @@ APP_ICON = (
     "SUVORK5CYII="
 )
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT")
-AUTH = {"inherit": "Herdar", "none": "Sem autenticação", "bearer": "Bearer token", "basic": "Basic Auth"}
-BODIES = {"none": "Sem corpo", "json": "JSON", "text": "Texto", "form": "Form URL Encoded", "file": "Arquivo"}
-TYPES = {"collection": "Coleção", "folder": "Pasta", "request": "Requisição"}
+AUTH = {"inherit": "Inherit from parent", "none": "No Auth", "bearer": "Bearer Token", "basic": "Basic Auth"}
+BODIES = {"none": "None", "json": "JSON", "text": "Text", "form": "Form URL Encoded", "file": "File"}
+TYPES = {"collection": "Collection", "folder": "Folder", "request": "Request"}
 TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 VARIABLE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 SECRET_NAME = re.compile(r"(authorization|cookie|password|passwd|secret|token|api.?key|credential|senha)", re.I)
@@ -62,8 +62,8 @@ PREVIEW_LIMIT = 512 * 1024
 TABLE_ROWS = 500
 TABLE_COLUMNS = 64
 HEX_LIMIT = 16 * 1024
-VIEW_MODES = {"auto": "Automático", "json": "JSON", "lines": "JSON Lines", "xml": "XML",
-              "csv": "CSV", "tsv": "TSV", "text": "Texto", "raw": "Raw",
+VIEW_MODES = {"auto": "Auto", "json": "JSON", "lines": "JSON Lines", "xml": "XML",
+              "csv": "CSV", "tsv": "TSV", "text": "Text", "raw": "Raw",
               "png": "PNG", "hex": "Hex", "base64": "Base64"}
 HTTP_TIMEOUT = 30
 
@@ -119,9 +119,9 @@ def make_node(kind, name):
 
 def initial_state():
     env = dict(id=uid(), name="Local", variables=[dict(key="base_url", value="http://localhost:8000", secret=False)])
-    request = make_node("request", "Verificar status")
+    request = make_node("request", "Check status")
     request["url"] = "{{base_url}}/health"
-    root = make_node("collection", "Minha coleção")
+    root = make_node("collection", "My collection")
     root["children"].append(request)
     return dict(version=1, roots=[root], environments=[env], default_env=env["id"], selected=request["id"])
 
@@ -141,12 +141,12 @@ def env_for(state, path):
     for item in reversed(path):
         if item["env"] != "inherit":
             return item["env"], item["name"]
-    return state["default_env"], "espaço de trabalho"
+    return state["default_env"], "workspace"
 
 
 def auth_for(path):
     source = auth_source(path)
-    return (source["auth"], source["name"]) if source else ({"mode": "none"}, "espaço de trabalho")
+    return (source["auth"], source["name"]) if source else ({"mode": "none"}, "workspace")
 
 
 def auth_source(path):
@@ -1666,12 +1666,12 @@ class ResponseSearch:
         self.target = target
         self.bar = frame(parent)
         self.term = tk.StringVar(parent)
-        label(self.bar, "Buscar", 9, Theme.muted).pack(side="left", padx=(0, 5))
+        label(self.bar, "Find", 9, Theme.muted).pack(side="left", padx=(0, 5))
         self.input = ttk.Entry(self.bar, textvariable=self.term, width=12)
         self.input.pack(side="left", fill="x", expand=True)
         self.result = label(self.bar, "", 9, Theme.muted)
         self.result.pack(side="left", padx=4)
-        for title, command in (("Anterior", lambda: self.step(-1)), ("Próximo", self.step), ("Fechar", self.close)):
+        for title, command in (("Previous", lambda: self.step(-1)), ("Next", self.step), ("Close", self.close)):
             button(self.bar, title, command, "Quiet.TButton", width=len(title)).pack(side="left")
         self.input.bind("<Return>", lambda _: self.step())
         self.input.bind("<Shift-Return>", lambda _: self.step(-1))
@@ -1723,14 +1723,14 @@ class ResponseSearch:
                 iid = self.items[self.match]
                 widget.selection_set(iid)
                 widget.see(iid)
-        self.result.configure(text="Sem resultado" if term and not hit else "")
+        self.result.configure(text="No matches" if term and not hit else "")
         return "break"
 
 
 class RowEditor:
     """Edit key-value pairs while preserving their order and duplicate keys."""
 
-    def __init__(self, parent, rows, changed, *, variables=False, add_label="Adicionar linha", paste_kind=None):
+    def __init__(self, parent, rows, changed, *, variables=False, add_label="Add row", paste_kind=None):
         self.rows, self.changed, self.variables = rows, changed, variables
         self.paste_kind = paste_kind
         outer = frame(parent)
@@ -1753,7 +1753,7 @@ class RowEditor:
         clear(self.inner)
         self.inner.columnconfigure(1, weight=2, uniform="kv")
         self.inner.columnconfigure(2, weight=3, uniform="kv")
-        for col, name in enumerate(("Sigilo" if self.variables else "Usar", "Variável" if self.variables else "Chave", "Valor")):
+        for col, name in enumerate(("Secret" if self.variables else "Use", "Variable" if self.variables else "Key", "Value")):
             label(self.inner, name, 9, Theme.muted, bold=True).grid(row=0, column=col, sticky="w", padx=5, pady=(0, 4))
         self.last = None
         for i, r in enumerate(self.rows, 1):
@@ -1782,7 +1782,7 @@ class RowEditor:
             row=len(self.rows)+1, column=0, columnspan=3, sticky="w", pady=(4, 0))
         button(actions, "+  " + self.add_label, self.add, "Quiet.TButton").pack(side="left")
         if self.paste_kind:
-            button(actions, "Colar em bloco", self.paste, "Quiet.TButton").pack(side="left", padx=4)
+            button(actions, "Bulk paste", self.paste, "Quiet.TButton").pack(side="left", padx=4)
         for widget in (self.canvas, self.inner, *self.inner.winfo_children()):
             widget.bind("<MouseWheel>", self.wheel)
 
@@ -1806,17 +1806,17 @@ class RowEditor:
             if query:
                 pairs = parse_qsl("&".join(lines).removeprefix("?"), keep_blank_values=True,
                                   strict_parsing=True, errors="strict", max_num_fields=500)
-                need(pairs and all(k for k, _ in pairs), "Informe chaves e valores.")
+                need(pairs and all(k for k, _ in pairs), "Enter key-value pairs.")
             else:
                 pairs = []
                 for line in lines:
                     key, colon, value = line.partition(":")
-                    need(colon and TOKEN.fullmatch(key.strip()) and "\x00" not in value, "Cabeçalho inválido.")
+                    need(colon and TOKEN.fullmatch(key.strip()) and "\x00" not in value, "Invalid header.")
                     pairs.append((key.strip(), value.strip()))
-                need(0 < len(pairs) <= 500, "Quantidade inválida.")
+                need(0 < len(pairs) <= 500, "Invalid number of fields.")
         except ValueError:
-            example = "limit=20&skip=40" if query else "Nome: valor, um cabeçalho por linha"
-            messagebox.showerror("Colar em bloco", f"Use até 500 campos. Formato: {example}.",
+            example = "limit=20&skip=40" if query else "Name: value (one header per line)"
+            messagebox.showerror("Bulk paste", f"Paste up to 500 fields. Example: {example}.",
                                  parent=self.inner.winfo_toplevel())
             return "break"
         if index is None:
@@ -1856,9 +1856,9 @@ def tab_bar(parent, options, selected, callback):
 
 
 def env_choices(state, inherit=True):
-    pairs = [("none", "Sem ambiente")]
+    pairs = [("none", "No environment")]
     if inherit:
-        pairs.insert(0, ("inherit", "Herdar"))
+        pairs.insert(0, ("inherit", "Inherit from parent"))
     pairs.extend((e["id"], e["name"]) for e in state["environments"])
     return pairs
 
@@ -1913,9 +1913,9 @@ def ask_name(title, prompt, *, parent, initialvalue=""):
         if value.get().strip():
             result = value.get().strip()
             win.destroy()
-    save = button(actions, "Renomear" if initialvalue else "Criar", accept, "Primary.TButton")
+    save = button(actions, "Rename" if initialvalue else "Create", accept, "Primary.TButton")
     save.pack(side="right")
-    button(actions, "Cancelar", win.destroy, "Quiet.TButton").pack(side="right", padx=6)
+    button(actions, "Cancel", win.destroy, "Quiet.TButton").pack(side="right", padx=6)
     def update(*_):
         save.state(["!disabled" if value.get().strip() else "disabled"])
     value.trace_add("write", update)
@@ -1942,9 +1942,9 @@ class App:
         self.method_box = self.method_var = None
         self.env_window = None
         self.search_target = self.response_search = None
-        self.status = tk.StringVar(root, "Salvo localmente")
+        self.status = tk.StringVar(root, "Saved locally")
         configure_styles(root)
-        root.title(f"{APP} · Cliente HTTP")
+        root.title(f"{APP} · HTTP Client")
         self.brand_icon = tk.PhotoImage(master=root, data=APP_ICON)
         root.iconphoto(True, self.brand_icon)
         root.configure(bg=Theme.bg)
@@ -1992,7 +1992,7 @@ class App:
         self.dirty = True
         if self.save_timer:
             self.root.after_cancel(self.save_timer)
-        self.status.set("Salvando…")
+        self.status.set("Saving…")
         self.save_timer = self.root.after(550, self.save)
 
     def save(self, *, notify=False):
@@ -2002,12 +2002,12 @@ class App:
         try:
             self.store.save()
             self.dirty = False
-            self.status.set("Salvo localmente")
+            self.status.set("Saved locally")
             return True
         except (OSError, ValueError) as exc:
-            self.status.set("Falha ao salvar · Ctrl+S para tentar")
+            self.status.set("Save failed · Ctrl+S to retry")
             if notify:
-                messagebox.showerror("Salvar espaço de trabalho", str(exc), parent=self.root)
+                messagebox.showerror("Save workspace", str(exc), parent=self.root)
             return False
 
     def short_save(self):
@@ -2016,14 +2016,14 @@ class App:
 
     def refresh_proxy(self):
         enabled = self.state.get("proxy", PROXY_DEFAULTS)["enabled"]
-        self.proxy_button.configure(text="Proxy ativo" if enabled else "Proxy desativado")
+        self.proxy_button.configure(text="Proxy on" if enabled else "Proxy off")
 
     def open_proxy(self):
         return ProxyWindow(self)
 
     def close(self):
         if self.dirty and not self.save(notify=True):
-            if not messagebox.askyesno(APP, "Sair e descartar as alterações não salvas?", parent=self.root):
+            if not messagebox.askyesno(APP, "Quit and discard unsaved changes?", parent=self.root):
                 return
         for job in self.jobs.values():
             job.cancel()
@@ -2044,8 +2044,8 @@ class App:
         label(brand, APP, 23, t.nav_text, bold=True).pack(side="left", padx=9)
         head = frame(side, t.nav)
         head.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 9))
-        label(head, "Coleções", 12, t.nav_text, bold=True).pack(side="left")
-        self.new_button = button(head, "+ Novo", self.new_menu, "Nav.TButton", width=7)
+        label(head, "Collections", 12, t.nav_text, bold=True).pack(side="left")
+        self.new_button = button(head, "+ New", self.new_menu, "Nav.TButton", width=7)
         self.new_button.pack(side="right")
         search = frame(side, t.nav)
         search.grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 7))
@@ -2058,7 +2058,7 @@ class App:
         glyph.create_line(10, 10, 15, 15, fill=t.nav_muted, width=2)
         glyph.place(x=8, rely=.5, anchor="w")
         glyph.bind("<Button-1>", lambda _: self.filter_entry.focus_set())
-        self.search_hint = label(self.filter_entry, "Filtrar itens", 10, t.nav_muted, bg=t.nav_alt)
+        self.search_hint = label(self.filter_entry, "Filter items", 10, t.nav_muted, bg=t.nav_alt)
         self.search_hint.place(x=31, rely=.5, anchor="w")
         self.search_hint.bind("<Button-1>", lambda _: self.filter_entry.focus_set())
         self.filter_entry.bind("<FocusIn>", lambda _: self.search_hint.place_forget())
@@ -2086,14 +2086,14 @@ class App:
         frame(foot, t.nav_sel, height=1).pack(fill="x", pady=(0, 13))
         env_head = frame(foot, t.nav)
         env_head.pack(fill="x")
-        label(env_head, "Ambiente padrão", 9, t.nav_muted, bold=True).pack(side="left")
-        button(env_head, "Gerenciar", self.environments, "Link.Nav.TButton").pack(side="right")
+        label(env_head, "Default environment", 9, t.nav_muted, bold=True).pack(side="left")
+        button(env_head, "Manage", self.environments, "Link.Nav.TButton").pack(side="right")
         self.default_wrap = frame(foot, t.nav)
         self.default_wrap.pack(fill="x", pady=(4, 12))
         self.refresh_default()
         share = frame(foot, t.nav)
         share.pack(fill="x")
-        for col, (name, cb) in enumerate((("Importar", self.import_file), ("Exportar", self.export_selected))):
+        for col, (name, cb) in enumerate((("Import", self.import_file), ("Export", self.export_selected))):
             share.columnconfigure(col, weight=1, uniform="share")
             button(share, name, cb, "Nav.TButton").grid(row=0, column=col, sticky="ew", padx=(0 if col == 0 else 4, 0))
 
@@ -2167,16 +2167,16 @@ class App:
             menu.grab_release()
 
     def new_menu(self):
-        self.menu([("Nova requisição", lambda: self.new("request")), ("Nova pasta", lambda: self.new("folder")),
-                   ("Nova coleção", lambda: self.new("collection"))], self.new_button)
+        self.menu([("New request", lambda: self.new("request")), ("New folder", lambda: self.new("folder")),
+                   ("New collection", lambda: self.new("collection"))], self.new_button)
 
     def item_menu(self, widget=None, event=None):
-        entries = [("Nova requisição", lambda: self.new("request")), ("Nova pasta", lambda: self.new("folder")),
+        entries = [("New request", lambda: self.new("request")), ("New folder", lambda: self.new("folder")),
                    ("", None)]
         if self.path and self.path[-1]["kind"] == "request":
-            entries.append(("Duplicar", self.duplicate))
-        self.menu(entries + [("Renomear", self.rename), ("Mover para…", self.move),
-                             ("Exportar…", self.export_selected), ("Excluir…", self.delete)], widget, event)
+            entries.append(("Duplicate", self.duplicate))
+        self.menu(entries + [("Rename", self.rename), ("Move to…", self.move),
+                             ("Export…", self.export_selected), ("Delete…", self.delete)], widget, event)
 
     def duplicate(self):
         path = self.path
@@ -2185,7 +2185,7 @@ class App:
         source = path[-1]
         siblings = path[-2]["children"]
         clone = copy.deepcopy(source)
-        clone.update(id=uid(), name=fresh_name(source["name"] + " (cópia)", siblings))
+        clone.update(id=uid(), name=fresh_name(source["name"] + " (copy)", siblings))
         siblings.insert(siblings.index(source) + 1, clone)
         self.select(clone["id"])
 
@@ -2199,7 +2199,7 @@ class App:
 
     def new(self, kind):
         path = self.path
-        name = ask_name(TYPES[kind], f"Nome da {TYPES[kind].lower()}", parent=self.root)
+        name = ask_name(TYPES[kind], f"{TYPES[kind]} name", parent=self.root)
         if not name or not name.strip():
             return
         if kind == "collection":
@@ -2207,10 +2207,10 @@ class App:
         else:
             parent = next((n for n in reversed(path) if n["kind"] != "request"), None)
             if parent is None:
-                parent = make_node("collection", fresh_name("Minha coleção", self.state["roots"]))
+                parent = make_node("collection", fresh_name("My collection", self.state["roots"]))
                 self.state["roots"].append(parent)
             if len(path_for(self.state, parent["id"])) > 80:
-                messagebox.showerror(APP, "Limite de 80 níveis de pastas excedido.", parent=self.root)
+                messagebox.showerror(APP, "Folders can be nested up to 80 levels deep.", parent=self.root)
                 return
             siblings = parent["children"]
         node = make_node(kind, name.strip())
@@ -2220,7 +2220,7 @@ class App:
     def rename(self):
         if self.path:
             n = self.path[-1]
-            name = ask_name("Renomear", "Nome", initialvalue=n["name"], parent=self.root)
+            name = ask_name("Rename", "Name", initialvalue=n["name"], parent=self.root)
             if name and name.strip():
                 n["name"] = name.strip()
                 self.refresh_tree()
@@ -2230,19 +2230,19 @@ class App:
     def move(self):
         path = self.path
         if not path or len(path) == 1:
-            messagebox.showinfo(APP, "As coleções ficam na raiz do espaço de trabalho.", parent=self.root)
+            messagebox.showinfo(APP, "Collections belong at the workspace root.", parent=self.root)
             return
         n = path[-1]
         choices = [(dest, p) for dest, p in walk(self.state["roots"])
                    if dest["kind"] != "request" and n["id"] not in [a["id"] for a in p]
                    and dest["id"] != path[-2]["id"]]
         if not choices:
-            messagebox.showinfo(APP, "Crie outra pasta ou coleção para mover este item.", parent=self.root)
+            messagebox.showinfo(APP, "Create another folder or collection before moving this item.", parent=self.root)
             return
-        win = modal(self.root, "Mover item")
+        win = modal(self.root, "Move item")
         box = frame(win, padx=18, pady=14)
         box.pack(fill="both", expand=True)
-        label(box, "Pasta de destino", 12, bold=True).pack(anchor="w", pady=(0, 8))
+        label(box, "Destination folder", 12, bold=True).pack(anchor="w", pady=(0, 8))
         dest = ttk.Combobox(box, values=[" / ".join(a["name"] for a in p) for _, p in choices], state="readonly")
         dest.pack(fill="x")
         dest.current(0)
@@ -2250,13 +2250,13 @@ class App:
             parent, p = choices[dest.current()]
             height = max(len(child_path) for _, child_path in walk([n]))
             if len(p) + height > 81:
-                messagebox.showerror(APP, "Limite de 80 níveis de pastas excedido.", parent=win)
+                messagebox.showerror(APP, "Folders can be nested up to 80 levels deep.", parent=win)
                 return
             path[-2]["children"].remove(n)
             parent["children"].append(n)
             win.destroy()
             self.select(n["id"])
-        button(box, "Mover", apply, "Primary.TButton").pack(anchor="e", pady=12)
+        button(box, "Move", apply, "Primary.TButton").pack(anchor="e", pady=12)
         place_window(win, self.root, 430, 160)
 
     def delete(self):
@@ -2264,8 +2264,8 @@ class App:
         if not path:
             return
         n = path[-1]
-        suffix = " e todo o seu conteúdo" if n.get("children") else ""
-        if messagebox.askyesno("Excluir item", f'Excluir “{n["name"]}”{suffix}?', parent=self.root):
+        suffix = " and all its contents" if n.get("children") else ""
+        if messagebox.askyesno("Delete item", f'Delete “{n["name"]}”{suffix}?', parent=self.root):
             for child, _ in walk([n]):
                 job = self.jobs.pop(child["id"], None)
                 if job:
@@ -2281,17 +2281,17 @@ class App:
         self.method_box = self.method_var = None
         path = self.path
         if not path:
-            self.crumb.configure(text="Espaço de trabalho")
+            self.crumb.configure(text="Workspace")
             group = frame(self.content, padx=20, pady=20)
             group.pack(fill="both", expand=True)
-            label(group, "Suas coleções", 21, bold=True).pack(anchor="w")
-            button(group, "+ Nova coleção", lambda: self.new("collection"), "Primary.TButton").pack(anchor="w", pady=15)
+            label(group, "Your collections", 21, bold=True).pack(anchor="w")
+            button(group, "+ New collection", lambda: self.new("collection"), "Primary.TButton").pack(anchor="w", pady=15)
             return
         n = path[-1]
-        self.crumb.configure(text="   /   ".join(["Espaço de trabalho", *[a["name"] for a in path[:-1]]]))
+        self.crumb.configure(text="   /   ".join(["Workspace", *[a["name"] for a in path[:-1]]]))
         top = frame(self.content, padx=16, pady=12)
         top.pack(fill="x")
-        options = button(top, "Opções ▾", lambda: self.item_menu(options), "Quiet.TButton")
+        options = button(top, "Options ▾", lambda: self.item_menu(options), "Quiet.TButton")
         options.pack(side="right")
         label(top, n["name"], 20, bold=True).pack(side="left", fill="x", expand=True)
         if n["kind"] == "request":
@@ -2319,7 +2319,7 @@ class App:
         watch(self.method_var, method_changed)
         self.url_entry = entry(url_bar, n, "url", self.changed, font=(Theme.mono, 11), width=8)
         self.url_entry.pack(side="left", fill="x", expand=True, padx=6, ipady=2)
-        self.send_button = button(url_bar, "Enviar", self.send, "Primary.TButton", width=8)
+        self.send_button = button(url_bar, "Send", self.send, "Primary.TButton", width=8)
         self.send_button.pack(side="right", ipady=1)
         self.target_slot = frame(self.content)
         self.target_slot.pack(fill="x")
@@ -2345,7 +2345,7 @@ class App:
         if n["method"] == "CONNECT":
             inner = frame(self.target_slot, padx=16, pady=5)
             inner.pack(fill="x")
-            label(inner, "Destino do túnel (host:porta)", 9, Theme.muted).pack(side="left", padx=(0, 8))
+            label(inner, "Tunnel target (host:port)", 9, Theme.muted).pack(side="left", padx=(0, 8))
             entry(inner, n, "target", self.changed, width=30).pack(side="left")
 
     def set_page(self, key):
@@ -2357,9 +2357,9 @@ class App:
         path = self.path
         n = path[-1]
         req = n["kind"] == "request"
-        options = ([("params", "Parâmetros"), ("headers", "Cabeçalhos"), ("body", "Corpo")]
-                   if req else [("items", "Itens")])
-        options.extend([("auth", "Autenticação"), ("env", "Ambiente")])
+        options = ([("params", "Params"), ("headers", "Headers"), ("body", "Body")]
+                   if req else [("items", "Items")])
+        options.extend([("auth", "Auth"), ("env", "Environment")])
         if self.page not in dict(options):
             self.page = options[0][0]
         tab_bar(self.editor, options, self.page, self.set_page)
@@ -2367,7 +2367,7 @@ class App:
         area.pack(fill="both", expand=True)
         if self.page in ("params", "headers"):
             RowEditor(area, n[self.page], self.changed, paste_kind=self.page,
-                      add_label="Adicionar parâmetro" if self.page == "params" else "Adicionar cabeçalho")
+                      add_label="Add parameter" if self.page == "params" else "Add header")
         elif self.page == "body":
             self.body_editor(area, n)
         elif self.page == "auth":
@@ -2381,15 +2381,15 @@ class App:
         bar = frame(area)
         bar.pack(fill="x", pady=(0, 8))
         count = len(n["children"])
-        label(bar, f"{count} " + ("item" if count == 1 else "itens"), 10, Theme.muted).pack(side="left")
-        button(bar, "+ Requisição", lambda: self.new("request")).pack(side="right")
-        button(bar, "+ Pasta", lambda: self.new("folder"), "Quiet.TButton").pack(side="right", padx=5)
+        label(bar, f"{count} " + ("item" if count == 1 else "items"), 10, Theme.muted).pack(side="left")
+        button(bar, "+ Request", lambda: self.new("request")).pack(side="right")
+        button(bar, "+ Folder", lambda: self.new("folder"), "Quiet.TButton").pack(side="right", padx=5)
         panel = frame(area)
         panel.pack(fill="both", expand=True)
         panel.columnconfigure(0, weight=1)
         panel.rowconfigure(0, weight=1)
         listing = ttk.Treeview(panel, columns=("name", "type"), show="headings", selectmode="browse", height=3)
-        for k, text, width in (("name", "Nome", 280), ("type", "Tipo / método", 130)):
+        for k, text, width in (("name", "Name", 280), ("type", "Type / method", 130)):
             listing.heading(k, text=text, anchor="w")
             listing.column(k, anchor="w", width=width, minwidth=50)
         scroll = ttk.Scrollbar(panel, command=listing.yview)
@@ -2407,35 +2407,35 @@ class App:
     def body_editor(self, area, n):
         bar = frame(area)
         bar.pack(fill="x", pady=(0, 7))
-        label(bar, "Formato", 9, Theme.muted, bold=True).pack(side="left", padx=(0, 8))
+        label(bar, "Format", 9, Theme.muted, bold=True).pack(side="left", padx=(0, 8))
         def change(kind):
             n["body_kind"] = kind
             self.changed()
             self.draw_editor()
-        choice_ids(bar, list(BODIES.items()), n["body_kind"], change, 14).pack(side="left")
+        choice_ids(bar, list(BODIES.items()), n["body_kind"], change, 19).pack(side="left")
         if n["body_kind"] in ("json", "text"):
             def edited(value):
                 n["body"] = value
                 self.changed()
             self.body_text = text_area(area, n["body"], changed=edited)
         elif n["body_kind"] == "form":
-            RowEditor(area, n["form"], self.changed, add_label="Adicionar campo")
+            RowEditor(area, n["form"], self.changed, add_label="Add field")
         elif n["body_kind"] == "file":
             def choose():
-                filename = filedialog.askopenfilename(parent=self.root, title="Arquivo para enviar")
+                filename = filedialog.askopenfilename(parent=self.root, title="Select a file to upload")
                 if filename:
                     n["file"] = filename
                     self.changed()
                     self.draw_editor()
-            button(area, "Escolher arquivo…", choose).pack(anchor="w")
-            label(area, n["file"] or "Nenhum arquivo selecionado", 9, Theme.muted).pack(anchor="w", pady=5)
+            button(area, "Choose file…", choose).pack(anchor="w")
+            label(area, n["file"] or "No file selected", 9, Theme.muted).pack(anchor="w", pady=5)
 
     def auth_editor(self, area, path):
         n = path[-1]
         auth = n["auth"]
         group = frame(area)
         group.pack(fill="x")
-        label(group, "Tipo", 9, Theme.muted, bold=True).pack(side="left", padx=(0, 8))
+        label(group, "Type", 9, Theme.muted, bold=True).pack(side="left", padx=(0, 8))
         def choose(mode):
             auth["mode"] = mode
             self.changed()
@@ -2443,9 +2443,9 @@ class App:
         choice_ids(group, list(AUTH.items()), auth["mode"], choose, 19).pack(side="left")
         if auth["mode"] == "inherit":
             effective, origin = auth_for(path[:-1])
-            label(area, f'{AUTH[effective["mode"]]} · Herdado de {origin}', 10, Theme.muted).pack(anchor="w", pady=10)
+            label(area, f'{AUTH[effective["mode"]]} · Inherited from {origin}', 10, Theme.muted).pack(anchor="w", pady=10)
         elif auth["mode"] in ("bearer", "basic"):
-            fields = [("token", "Token")] if auth["mode"] == "bearer" else [("username", "Usuário"), ("password", "Senha")]
+            fields = [("token", "Token")] if auth["mode"] == "bearer" else [("username", "Username"), ("password", "Password")]
             form = frame(area)
             form.pack(fill="x", pady=7)
             form.columnconfigure(1, weight=1)
@@ -2462,11 +2462,11 @@ class App:
             self.changed()
             self.draw_editor()
         choice_ids(bar, env_choices(self.state), n["env"], choose).pack(side="left")
-        button(bar, "Gerenciar ambientes", self.environments, "Quiet.TButton").pack(side="left", padx=5)
+        button(bar, "Manage environments", self.environments, "Quiet.TButton").pack(side="left", padx=5)
         eid, origin = env_for(self.state, path)
         env = find_env(self.state, eid)
-        name = env["name"] if env else "Sem ambiente"
-        label(area, f"{name} · Definido em {origin}", 10, Theme.muted).pack(anchor="w", pady=9)
+        name = env["name"] if env else "No environment"
+        label(area, f"{name} · Set in {origin}", 10, Theme.muted).pack(anchor="w", pady=9)
         if env:
             lines = [r["key"] + "  =  " + ("••••••" if r["secret"] or SECRET_NAME.search(r["key"]) else r["value"])
                      for r in env["variables"] if r["key"].strip()]
@@ -2481,7 +2481,7 @@ class App:
         key = self.selected
         if key in self.jobs:
             self.jobs.pop(key).cancel()
-            self.remember(key, Reply(error="Requisição cancelada."))
+            self.remember(key, Reply(error="Request canceled."))
             self.draw_response()
             return
         try:
@@ -2516,20 +2516,20 @@ class App:
         self.draw_response()
 
     def confirm_auth_origin(self, approval):
-        win = modal(self.root, "Autorizar destino")
+        win = modal(self.root, "Authorize origin")
         area = frame(win, padx=22, pady=17)
         area.pack(fill="both", expand=True)
-        label(area, "Autorizar destino", 15, bold=True).pack(anchor="w")
-        label(area, f'Permitir que “{approval.source}” use a credencial nesta origem?',
+        label(area, "Authorize origin", 15, bold=True).pack(anchor="w")
+        label(area, f'Send credentials from “{approval.source}” to this origin?',
               10, Theme.muted, wraplength=450, justify="left").pack(anchor="w", pady=(6, 8))
         origin = ttk.Entry(area, font=(Theme.mono, 10))
         origin.insert(0, approval.origin)
         origin.state(["readonly"])
         origin.pack(fill="x")
-        label(area, "A autorização fica salva neste espaço de trabalho.", 9, Theme.muted,
+        label(area, "Rota saves this approval in the current workspace.", 9, Theme.muted,
               wraplength=450, justify="left").pack(anchor="w", pady=(7, 0))
         if approval.origin.startswith("http://"):
-            label(area, "Esta conexão HTTP não criptografa a credencial.", 9, Theme.amber,
+            label(area, "HTTP sends these credentials without encryption.", 9, Theme.amber,
                   wraplength=450, justify="left").pack(anchor="w", pady=(8, 0))
         actions = frame(area)
         actions.pack(fill="x", pady=(17, 0))
@@ -2540,9 +2540,9 @@ class App:
             decision = choice
             win.destroy()
 
-        button(actions, "Autorizar esta origem", lambda: finish("allow"), "Primary.TButton").pack(side="right")
-        button(actions, "Enviar sem credencial", lambda: finish("without")).pack(side="right", padx=8)
-        cancel = button(actions, "Cancelar", win.destroy, "Quiet.TButton")
+        button(actions, "Authorize this origin", lambda: finish("allow"), "Primary.TButton").pack(side="right")
+        button(actions, "Send without credentials", lambda: finish("without")).pack(side="right", padx=8)
+        cancel = button(actions, "Cancel", win.destroy, "Quiet.TButton")
         cancel.pack(side="right")
         cancel.bind("<Return>", lambda _: win.destroy())
         win.update_idletasks()
@@ -2595,18 +2595,18 @@ class App:
         self.search_target = self.response_search = None
         reply = self.replies.get(self.selected)
         busy = self.selected in self.jobs
-        self.send_button.configure(text="Cancelar" if busy else "Enviar")
+        self.send_button.configure(text="Cancel" if busy else "Send")
         bar = frame(self.response)
         bar.pack(fill="x", pady=(0, 5))
-        label(bar, "Resposta", 13, bold=True).pack(side="left")
+        label(bar, "Response", 13, bold=True).pack(side="left")
         if reply and not busy:
-            status = "Falha" if reply.error else f"{reply.status} {reply.reason}".strip()
+            status = "Error" if reply.error else f"{reply.status} {reply.reason}".strip()
             tone = "Error" if reply.error or reply.status >= 400 else "Warning" if reply.status >= 300 else "Success"
             ttk.Label(bar, text=status, style=tone+".TLabel").pack(side="left", padx=10)
-            info = f"{reply.elapsed * 1000:,.0f} ms".replace(",", ".")
+            info = f"{reply.elapsed * 1000:,.0f} ms"
             if not reply.error:
                 size = len(reply.data)
-                amount = f"{size} B" if size < 1024 else f"{size / 1024:.1f} KiB".replace(".", ",")
+                amount = f"{size} B" if size < 1024 else f"{size / 1024:.1f} KiB"
                 info += "    ·    " + ("≥ " if reply.truncated else "") + amount
             label(bar, info, 9, Theme.muted, mono=True).pack(side="right")
         if busy or not reply:
@@ -2614,20 +2614,20 @@ class App:
             empty.pack(fill="both", expand=True, pady=(6, 1))
             middle = frame(empty, Theme.bg)
             middle.place(relx=.5, rely=.5, anchor="center")
-            label(middle, "Aguardando o servidor…" if busy else "Envie a requisição para ver a resposta.",
+            label(middle, "Waiting for the server…" if busy else "Send the request to see the response.",
                   11, Theme.muted).pack()
             if not busy:
                 label(middle, "Ctrl + Enter", 9, Theme.muted, mono=True).pack(pady=(4, 0))
             return
         if reply.error:
             if reply.variable is not None:
-                button(self.response, "Editar variável", lambda: self.variable_dialog(reply.variable),
+                button(self.response, "Edit variable", lambda: self.variable_dialog(reply.variable),
                        "Quiet.TButton").pack(anchor="w")
             elif reply.position is not None and self.path[-1]["body_kind"] == "json":
-                button(self.response, "Ir ao erro no corpo", lambda: self.focus_body(reply.position),
+                button(self.response, "Go to error in body", lambda: self.focus_body(reply.position),
                        "Quiet.TButton").pack(anchor="w")
             elif reply.configure_proxy:
-                button(self.response, "Configurar proxy", self.open_proxy,
+                button(self.response, "Configure proxy", self.open_proxy,
                        "Quiet.TButton").pack(anchor="w")
             self.search_target = text_area(self.response, reply.error, wrap="word")
             return
@@ -2644,23 +2644,23 @@ class App:
                     photo = photo.subsample(scale)
             except tk.TclError:
                 photo = None
-                view = hex_view(reply.data, "Não foi possível ler o PNG. Exibindo os bytes recebidos.")
+                view = hex_view(reply.data, "Unable to load the PNG. Showing the received bytes.")
 
         def copy_text():
             self.root.clipboard_clear()
             self.root.clipboard_append(base64.b64encode(view.image).decode("ascii") if view.image else view.text)
-            copy_btn.configure(text="Copiado")
+            copy_btn.configure(text="Copied")
         controls = frame(self.response)
         controls.pack(fill="x")
-        copy_btn = button(controls, "Copiar Base64" if view.image else "Copiar", copy_text, "Quiet.TButton")
+        copy_btn = button(controls, "Copy Base64" if view.image else "Copy", copy_text, "Quiet.TButton")
         copy_btn.pack(side="right")
         if self.response_page == "body" and reply.data:
             choices = list(VIEW_MODES.items())
-            choices[0] = ("auto", f"Auto · {VIEW_MODES[view.mode]}" if self.body_mode == "auto" else "Automático")
+            choices[0] = ("auto", f"Auto · {VIEW_MODES[view.mode]}" if self.body_mode == "auto" else "Auto")
             choice_ids(controls, choices, self.body_mode, self.set_body_mode, width=16).pack(side="right", padx=5)
         tabs = frame(controls)
         tabs.pack(side="left", fill="x", expand=True)
-        tab_bar(tabs, [("body", "Corpo"), ("headers", f"Cabeçalhos ({len(reply.headers)})")],
+        tab_bar(tabs, [("body", "Body"), ("headers", f"Headers ({len(reply.headers)})")],
                 self.response_page, self.set_response_page)
         if view.note:
             label(self.response, view.note, 9, Theme.muted, wraplength=max(380, self.response.winfo_width()-55),
@@ -2683,7 +2683,7 @@ class App:
                         value = values[col - 1]
                     else:
                         return
-                    self.menu([("Salvar no ambiente…", lambda: self.variable_dialog("", str(value)))], event=event)
+                    self.menu([("Save to environment…", lambda: self.variable_dialog("", str(value)))], event=event)
             tree.bind("<Button-3>", cell_menu)
         else:
             content = ("\n".join(view.text[i:i+76] for i in range(0, len(view.text), 76))
@@ -2724,8 +2724,8 @@ class App:
                     value = decoded
             except ValueError:
                 pass
-        self.menu([("Copiar seleção", lambda: widget.event_generate("<<Copy>>")),
-                   ("Salvar no ambiente…", lambda: self.variable_dialog(name, value))], event=event)
+        self.menu([("Copy selection", lambda: widget.event_generate("<<Copy>>")),
+                   ("Save to environment…", lambda: self.variable_dialog(name, value))], event=event)
         return "break"
 
     def variable_dialog(self, name, selected_value=None):
@@ -2734,31 +2734,31 @@ class App:
         env_name = env["name"] if env else fresh_name("Local", self.state["environments"])
         editing = selected_value is None
         existing = next((v for v in (env or {}).get("variables", []) if v["key"].strip() == name), {})
-        win = modal(self.root, "Editar variável" if editing else "Salvar no ambiente")
+        win = modal(self.root, "Edit variable" if editing else "Save to environment")
         area = frame(win, padx=18, pady=14)
         area.pack(fill="both", expand=True)
-        label(area, f"Ambiente · {env_name}", 13, bold=True).pack(anchor="w")
+        label(area, f"Environment · {env_name}", 13, bold=True).pack(anchor="w")
         if not env:
-            label(area, "Este ambiente será criado e vinculado à requisição.", 9, Theme.muted).pack(anchor="w")
+            label(area, "Rota will create this environment and link it to the request.", 9, Theme.muted).pack(anchor="w")
         draft = dict(key=name, value=existing.get("value", "") if editing else selected_value)
-        label(area, "Nome da variável", 9, Theme.muted).pack(anchor="w", pady=(8, 2))
+        label(area, "Variable name", 9, Theme.muted).pack(anchor="w", pady=(8, 2))
         key = entry(area, draft, "key", lambda: None)
         key.pack(fill="x")
         if editing:
             key.state(["readonly"])
-        label(area, "Valor", 9, Theme.muted).pack(anchor="w", pady=(7, 2))
+        label(area, "Value", 9, Theme.muted).pack(anchor="w", pady=(7, 2))
         sensitive = existing.get("secret", False) or bool(SECRET_NAME.search(name))
         secret = tk.BooleanVar(win, sensitive or (not editing and not selected_value.isdecimal()))
         value = entry(area, draft, "value", lambda: None, show="•" if secret.get() else "")
         value.pack(fill="x")
-        ttk.Checkbutton(area, text="Variável secreta", variable=secret,
+        ttk.Checkbutton(area, text="Secret variable", variable=secret,
                         command=lambda: value.configure(show="•" if secret.get() else "")).pack(anchor="w", pady=5)
         feedback = label(area, "", 9, Theme.danger)
         feedback.pack(anchor="w")
         def apply():
             key_name = draft["key"].strip()
             if not key_name or re.search(r"[{}\r\n]", key_name):
-                feedback.configure(text="Informe um nome sem chaves ou quebras de linha.")
+                feedback.configure(text="Enter a name without braces or line breaks.")
                 key.focus_set()
                 return
             target = env
@@ -2768,7 +2768,7 @@ class App:
                 path[-1]["env"] = target["id"]
             current = next((v for v in target["variables"] if v["key"].strip() == key_name), None)
             if current is not None and current["value"] and current["value"] != draft["value"]:
-                if not messagebox.askyesno("Substituir valor", f'Atualizar “{key_name}” em “{env_name}”?', parent=win):
+                if not messagebox.askyesno("Replace value", f'Update “{key_name}” in “{env_name}”?', parent=win):
                     return
             if current is None:
                 current = {}
@@ -2784,8 +2784,8 @@ class App:
                 self.draw_editor()
         foot = frame(area)
         foot.pack(fill="x")
-        button(foot, "Salvar", apply, "Primary.TButton").pack(side="right")
-        button(foot, "Cancelar", win.destroy, "Quiet.TButton").pack(side="right", padx=5)
+        button(foot, "Save", apply, "Primary.TButton").pack(side="right")
+        button(foot, "Cancel", win.destroy, "Quiet.TButton").pack(side="right", padx=5)
         for field_widget in (key, value):
             field_widget.bind("<Return>", lambda _: apply())
         place_window(win, self.root, 430, 285)
@@ -2795,7 +2795,7 @@ class App:
         if self.path:
             self.export(path=self.path)
         else:
-            messagebox.showinfo(APP, "Selecione um item para exportar.", parent=self.root)
+            messagebox.showinfo(APP, "Select an item to export.", parent=self.root)
 
     def export(self, *, path=(), environment=None, parent=None):
         parent = parent or self.root
@@ -2804,23 +2804,23 @@ class App:
         try:
             package = share_package(self.state, path=path, environment=environment, omitted=omitted)
         except (TypeError, ValueError, RecursionError):
-            messagebox.showerror("Exportar", "Não foi possível preparar a cópia para revisão.", parent=parent)
+            messagebox.showerror("Export", "Unable to prepare the export preview.", parent=parent)
             return
-        win = modal(parent, "Revisar exportação")
+        win = modal(parent, "Review export")
         win.minsize(520, 415)
         box = frame(win, padx=20, pady=16)
         box.pack(fill="both", expand=True)
-        label(box, "Revisar antes de exportar", 16, bold=True).pack(anchor="w")
+        label(box, "Review before exporting", 16, bold=True).pack(anchor="w")
         label(box, source["name"], 10, Theme.muted).pack(anchor="w", pady=(2, 7))
         include = tk.BooleanVar(win, False)
         show_secrets = False
         edited = False
-        check = ttk.Checkbutton(box, text="Incluir senhas, tokens e variáveis secretas",
+        check = ttk.Checkbutton(box, text="Include passwords, tokens, and secret variables",
                                 variable=include, command=lambda: switch_mode())
         check.pack(anchor="w")
         notice = label(box, "", 9, Theme.muted, wraplength=474, justify="left")
         notice.pack(anchor="w", pady=(5, 5))
-        label(box, "Selecione um valor na prévia e pressione Ocultar seleção.", 9,
+        label(box, "Select a value in the preview and click Redact selection.", 9,
               Theme.muted).pack(anchor="w", pady=(1, 5))
         preview = text_area(box)
         preview.configure(exportselection=False, takefocus=True)
@@ -2834,18 +2834,18 @@ class App:
             preview.configure(state="disabled")
             fields = sorted(omitted)
             if show_secrets:
-                note = "O arquivo incluirá os segredos exibidos na prévia."
+                note = "The exported file will include the secrets shown below."
             elif fields:
-                extra = f" e mais {len(fields) - 4}" if len(fields) > 4 else ""
-                note = "Campos omitidos automaticamente\n" + ", ".join(fields[:4]) + extra
+                extra = f" and {len(fields) - 4} more" if len(fields) > 4 else ""
+                note = "Automatically redacted fields\n" + ", ".join(fields[:4]) + extra
             else:
-                note = "Nenhum campo sensível identificado automaticamente."
+                note = "No sensitive fields detected. Review the preview before sharing."
             notice.configure(text=note, fg=Theme.danger if show_secrets else Theme.muted)
 
         def switch_mode():
             nonlocal package, edited, show_secrets
-            if edited and not messagebox.askyesno("Refazer prévia",
-                    "Trocar o modo refaz a prévia a partir do original. Deseja refazer?", parent=win):
+            if edited and not messagebox.askyesno("Reset preview",
+                    "Changing this setting will discard your manual redactions. Reset the preview?", parent=win):
                 include.set(show_secrets)
                 return
             mode = include.get()
@@ -2854,7 +2854,7 @@ class App:
                 draft = share_package(self.state, path=path, environment=environment, secrets=mode, omitted=fields)
             except (TypeError, ValueError, RecursionError):
                 include.set(show_secrets)
-                feedback.configure(text="Não foi possível refazer a prévia.", fg=Theme.danger)
+                feedback.configure(text="Unable to reset the preview.", fg=Theme.danger)
                 return
             show_secrets = mode
             package = draft
@@ -2868,12 +2868,12 @@ class App:
             nonlocal package, edited
             selected = preview.tag_ranges("sel")
             if not selected:
-                feedback.configure(text="Selecione um valor na prévia.", fg=Theme.danger)
+                feedback.configure(text="Select a value in the preview.", fg=Theme.danger)
                 preview.focus_set()
                 return
             start, end = selected
             value = preview.get(start, end)
-            replacement = "[omitido]"
+            replacement = "[redacted]"
             if value.startswith('"') and value.endswith('"'):
                 replacement = json.dumps(replacement)
             elif value.startswith('\\"') and value.endswith('\\"'):
@@ -2885,7 +2885,7 @@ class App:
             def masked_copy(mask):
                 draft = json.loads(before + mask + after)
                 validate(draft, fragment=True)
-                need(draft["format"] == FORMAT, "Formato inválido.")
+                need(draft["format"] == FORMAT, "Invalid format.")
                 for node, _ in walk(draft["roots"]):
                     if (node["kind"] == "request" and exported_json_body(node) and node["body"].strip()
                             and node["body"] != bodies.get(node["id"])):
@@ -2899,17 +2899,17 @@ class App:
                     draft = masked_copy(replacement)
                 except ValueError:
                     scalar = json.loads(value, parse_int=int)
-                    need(isinstance(scalar, (bool, int, float)) or scalar is None, "Seleção inválida.")
+                    need(isinstance(scalar, (bool, int, float)) or scalar is None, "Invalid selection.")
                     draft = masked_copy("null")
                 if not show_secrets:
                     redact_export(draft, omitted)
             except (KeyError, TypeError, ValueError, RecursionError):
-                feedback.configure(text="Selecione apenas o valor e preserve a estrutura do JSON.", fg=Theme.danger)
+                feedback.configure(text="Select only the value so the JSON stays valid.", fg=Theme.danger)
                 preview.focus_set()
                 return
             package = draft
             edited = True
-            feedback.configure(text="Seleção ocultada na cópia.", fg=Theme.accent)
+            feedback.configure(text="Selection redacted in the export.", fg=Theme.accent)
             y = preview.yview()[0]
             display()
             preview.yview_moveto(y)
@@ -2917,37 +2917,37 @@ class App:
 
         def save_as():
             clean_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", source["name"]).strip(" .")[:100] or APP.lower()
-            filename = filedialog.asksaveasfilename(parent=win, title="Salvar arquivo de compartilhamento",
-                       initialfile=clean_name + ".rota.json", defaultextension=".json", filetypes=[("Arquivo JSON", "*.json")])
+            filename = filedialog.asksaveasfilename(parent=win, title="Save export",
+                       initialfile=clean_name + ".rota.json", defaultextension=".json", filetypes=[("JSON files", "*.json")])
             if not filename:
                 return
             try:
                 if Path(filename).resolve() == self.store.path.resolve():
-                    raise ValueError("Escolha um arquivo diferente do espaço de trabalho ativo.")
+                    raise ValueError("Choose a different file to avoid overwriting the active workspace.")
                 write_json(filename, package)
             except (OSError, ValueError) as exc:
-                messagebox.showerror("Exportar", str(exc), parent=win)
+                messagebox.showerror("Export", str(exc), parent=win)
                 return
             win.destroy()
-            self.status.set("Arquivo exportado")
+            self.status.set("File exported")
         actions = frame(box)
         actions.pack(fill="x", pady=(4, 0))
-        button(actions, "Ocultar seleção", hide_selection).pack(side="left")
-        button(actions, "Salvar arquivo…", save_as, "Primary.TButton").pack(side="right")
-        button(actions, "Cancelar", win.destroy, "Quiet.TButton").pack(side="right", padx=(0, 6))
+        button(actions, "Redact selection", hide_selection).pack(side="left")
+        button(actions, "Save file…", save_as, "Primary.TButton").pack(side="right")
+        button(actions, "Cancel", win.destroy, "Quiet.TButton").pack(side="right", padx=(0, 6))
         display()
         place_window(win, parent, 690, 545)
         preview.focus_set()
 
     def import_file(self):
-        filename = filedialog.askopenfilename(parent=self.root, title=f"Importar do {APP}",
-                                              filetypes=[("Arquivo JSON", "*.json"), ("Todos", "*.*")])
+        filename = filedialog.askopenfilename(parent=self.root, title=f"Import {APP} data",
+                                              filetypes=[("JSON files", "*.json"), ("All files", "*.*")])
         if not filename:
             return
         try:
             roots, envs = import_package(self.state, read_json(filename), self.path)
         except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
-            messagebox.showerror("Importar", f"Importação cancelada.\n\n{exc}", parent=self.root)
+            messagebox.showerror("Import", f"Import canceled.\n\n{exc}", parent=self.root)
             return
         self.refresh_default()
         self.select(self.state["selected"])
@@ -2976,10 +2976,10 @@ class ProxyWindow:
 
         body = frame(self.win, padx=22, pady=16)
         body.pack(fill="both", expand=True)
-        label(body, "Proxy de rede", 16, bold=True).pack(anchor="w")
-        label(body, "Conexão usada pelas requisições deste espaço de trabalho.", 10,
+        label(body, "Network proxy", 16, bold=True).pack(anchor="w")
+        label(body, "These settings apply to all requests in this workspace.", 10,
               Theme.muted).pack(anchor="w", pady=(3, 14))
-        toggle = ttk.Checkbutton(body, text="Usar proxy", variable=self.values["enabled"],
+        toggle = ttk.Checkbutton(body, text="Use proxy", variable=self.values["enabled"],
                                  command=self.update_form)
         toggle.pack(anchor="w")
         self.details = frame(body)
@@ -2987,30 +2987,30 @@ class ProxyWindow:
         self.details.columnconfigure(0, weight=1)
         protocol = frame(self.details)
         protocol.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
-        label(protocol, "Conexão com o proxy", 10, bold=True).pack(side="left", padx=(0, 12))
+        label(protocol, "Proxy protocol", 10, bold=True).pack(side="left", padx=(0, 12))
         scheme = self.values["scheme"]
         self.entries["scheme"] = choice_ids(protocol, [("https", "HTTPS (TLS)"), ("http", "HTTP")],
                                           scheme.get(), scheme.set, width=14)
         self.entries["scheme"].pack(side="left")
-        self.add_field(self.details, "host", "Servidor", 1, 0, width=30)
-        self.add_field(self.details, "port", "Porta", 1, 1, width=8)
-        self.add_field(self.details, "bypass", "Conexão direta para (opcional)", 2, 0, span=2)
-        label(self.details, "Separe os destinos por vírgula. Ex.: localhost, *.empresa.com", 9,
+        self.add_field(self.details, "host", "Server", 1, 0, width=30)
+        self.add_field(self.details, "port", "Port", 1, 1, width=8)
+        self.add_field(self.details, "bypass", "Bypass proxy for (optional)", 2, 0, span=2)
+        label(self.details, "Separate hosts with commas, for example localhost, *.example.com", 9,
               Theme.muted).grid(row=3, column=0, columnspan=2, sticky="w")
-        self.auth_toggle = ttk.Checkbutton(self.details, text="Usar autenticação Basic",
+        self.auth_toggle = ttk.Checkbutton(self.details, text="Use Basic Auth",
                                           variable=self.values["authenticate"], command=self.update_form)
         self.auth_toggle.grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
         self.credentials = frame(self.details)
         self.credentials.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(7, 0))
-        for col, (key, caption) in enumerate((("username", "Usuário"), ("password", "Senha"))):
+        for col, (key, caption) in enumerate((("username", "Username"), ("password", "Password"))):
             self.credentials.columnconfigure(col, weight=1, uniform="auth")
             self.add_field(self.credentials, key, caption, 0, col, width=16)
         self.plain_notice = frame(self.details)
         self.plain_notice.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(7, 0))
-        label(self.plain_notice, "Com HTTP, a senha trafega sem criptografia até o proxy, mesmo quando a API usa HTTPS.",
+        label(self.plain_notice, "HTTP sends your password to the proxy without encryption, even if the API uses HTTPS.",
               9, Theme.amber, wraplength=390, justify="left").pack(anchor="w")
         self.entries["allow_plain_auth"] = ttk.Checkbutton(
-            self.plain_notice, text="Permitir envio da senha por HTTP", variable=self.values["allow_plain_auth"])
+            self.plain_notice, text="Allow sending my password over HTTP", variable=self.values["allow_plain_auth"])
         self.entries["allow_plain_auth"].pack(anchor="w", pady=(5, 0))
         for key in ("enabled", "host", "port", "scheme", "authenticate", "username", "password"):
             self.values[key].trace_add("write", lambda *_: self.values["allow_plain_auth"].set(False))
@@ -3018,8 +3018,8 @@ class ProxyWindow:
         frame(self.win, Theme.line, height=1).pack(fill="x")
         actions = frame(self.win, padx=22, pady=12)
         actions.pack(fill="x")
-        button(actions, "Salvar", self.apply, "Primary.TButton").pack(side="right")
-        button(actions, "Cancelar", self.win.destroy, "Quiet.TButton").pack(side="right", padx=(0, 8))
+        button(actions, "Save", self.apply, "Primary.TButton").pack(side="right")
+        button(actions, "Cancel", self.win.destroy, "Quiet.TButton").pack(side="right", padx=(0, 8))
         scheme.trace_add("write", lambda *_: self.update_form())
         self.update_form(initial=True)
         toggle.focus_set()
@@ -3069,7 +3069,7 @@ class ProxyWindow:
             if proxy:
                 proxy.check_auth()
         except ProxyInputError as exc:
-            message = ("Marque a opção acima ou selecione HTTPS." if exc.field_name == "allow_plain_auth" else str(exc))
+            message = ("Check the box above or switch to HTTPS." if exc.field_name == "allow_plain_auth" else str(exc))
             self.error.configure(text=message)
             self.error.pack(anchor="w", pady=(8, 0))
             self.fit()
@@ -3091,7 +3091,7 @@ class EnvironmentWindow:
     def __init__(self, app, selected):
         self.app = app
         self.envs = app.state["environments"]
-        self.win = modal(app.root, f"Ambientes · {APP}")
+        self.win = modal(app.root, f"Environments · {APP}")
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.bind("<Escape>", lambda _: self.close())
         self.win.minsize(560, 310)
@@ -3100,7 +3100,7 @@ class EnvironmentWindow:
         self.win.rowconfigure(0, weight=1)
         side = frame(self.win, Theme.bg, padx=12, pady=14, width=190)
         side.grid(row=0, column=0, sticky="nsew")
-        label(side, "Ambientes", 14, bold=True).pack(anchor="w", pady=(0, 9))
+        label(side, "Environments", 14, bold=True).pack(anchor="w", pady=(0, 9))
         list_area = frame(side, Theme.bg)
         list_area.pack(fill="both", expand=True)
         list_area.columnconfigure(0, weight=1)
@@ -3114,14 +3114,14 @@ class EnvironmentWindow:
         scroll.grid(row=0, column=1, sticky="ns")
         self.list.configure(yscrollcommand=auto_scroll(scroll))
         self.list.bind("<<ListboxSelect>>", lambda _: self.selected())
-        button(side, "+ Ambiente", self.add).pack(fill="x", pady=(9, 0))
+        button(side, "+ Environment", self.add).pack(fill="x", pady=(9, 0))
         self.area = frame(self.win, padx=16, pady=14)
         self.area.grid(row=0, column=1, sticky="nsew")
         foot = frame(self.win, padx=15, pady=9)
         foot.grid(row=1, column=0, columnspan=2, sticky="ew")
-        label(foot, "Use {{variavel}} na URL, nos cabeçalhos, no corpo ou na autenticação.",
+        label(foot, "Use {{variable}} in URLs, headers, request bodies, or auth settings.",
               9, Theme.muted, wraplength=450, justify="left").pack(side="left")
-        button(foot, "Concluir", self.close, "Primary.TButton").pack(side="right")
+        button(foot, "Done", self.close, "Primary.TButton").pack(side="right")
         self.refresh(selected or app.state["default_env"])
 
     def refresh(self, eid=None):
@@ -3138,19 +3138,19 @@ class EnvironmentWindow:
         clear(self.area)
         idx = self.list.curselection()
         if not idx:
-            label(self.area, "Crie um ambiente para definir variáveis.", 11, Theme.muted).pack(anchor="w")
+            label(self.area, "Create an environment to define variables.", 11, Theme.muted).pack(anchor="w")
             return
         env = self.envs[idx[0]]
         label(self.area, env["name"], 16, bold=True).pack(anchor="w")
         actions = frame(self.area)
         actions.pack(fill="x", pady=(4, 10))
-        for name, fn in (("Renomear", lambda: self.rename(env)), ("Exportar…", lambda: self.app.export(environment=env, parent=self.win)),
-                         ("Excluir…", lambda: self.delete(env))):
+        for name, fn in (("Rename", lambda: self.rename(env)), ("Export…", lambda: self.app.export(environment=env, parent=self.win)),
+                         ("Delete…", lambda: self.delete(env))):
             button(actions, name, fn, "Quiet.TButton").pack(side="left")
-        RowEditor(self.area, env["variables"], self.app.changed, variables=True, add_label="Adicionar variável")
+        RowEditor(self.area, env["variables"], self.app.changed, variables=True, add_label="Add variable")
 
     def add(self):
-        name = ask_name("Novo ambiente", "Nome do ambiente", parent=self.win)
+        name = ask_name("New environment", "Environment name", parent=self.win)
         if name and name.strip():
             env = dict(id=uid(), name=fresh_name(name.strip(), self.envs), variables=[])
             self.envs.append(env)
@@ -3158,14 +3158,14 @@ class EnvironmentWindow:
             self.refresh(env["id"])
 
     def rename(self, env):
-        name = ask_name("Renomear ambiente", "Nome", initialvalue=env["name"], parent=self.win)
+        name = ask_name("Rename environment", "Name", initialvalue=env["name"], parent=self.win)
         if name and name.strip():
             env["name"] = fresh_name(name.strip(), [e for e in self.envs if e != env])
             self.app.changed()
             self.refresh(env["id"])
 
     def delete(self, env):
-        if messagebox.askyesno("Excluir ambiente", f'Excluir “{env["name"]}”? Os itens vinculados passarão a herdar o ambiente.',
+        if messagebox.askyesno("Delete environment", f'Delete “{env["name"]}”? Linked items will inherit their environment.',
                                parent=self.win):
             eid = env["id"]
             for n, _ in walk(self.app.state["roots"]):
@@ -3197,7 +3197,7 @@ def main():
     try:
         store = Workspace(directory)
     except (ValueError, OSError, TypeError, KeyError, RecursionError) as exc:
-        messagebox.showerror(APP, f"Não foi possível abrir o espaço de trabalho.\n{directory}\n\n{exc}", parent=root)
+        messagebox.showerror(APP, f"Unable to open the workspace.\n{directory}\n\n{exc}", parent=root)
         root.destroy()
         return
     App(root, store)

@@ -81,7 +81,7 @@ def interface(root, store, temp):
     contents = preview.get("1.0", "end-1c")
     assert "exemplo-url" not in contents
     assert "valor-manual" in contents
-    switch = widget(dialog, ttk.Checkbutton, "Incluir senhas, tokens e variáveis secretas")
+    switch = widget(dialog, ttk.Checkbutton, "Include passwords, tokens, and secret variables")
     switch.invoke()
     assert "exemplo-url" in preview.get("1.0", "end-1c")
     switch.invoke()
@@ -89,16 +89,16 @@ def interface(root, store, temp):
     start = preview.search("valor-manual", "1.0")
     assert start
     preview.tag_add("sel", start, f"{start}+{len('valor-manual')}c")
-    widget(dialog, ttk.Button, "Ocultar seleção").invoke()
+    widget(dialog, ttk.Button, "Redact selection").invoke()
     sanitized = preview.get("1.0", "end-1c")
-    assert "valor-manual" not in sanitized and "[omitido]" in sanitized
+    assert "valor-manual" not in sanitized and "[redacted]" in sanitized
     if "--capture" in sys.argv:
         from preview import capture
         root.update()
         capture(dialog, BASE / "work" / "review-export-preview.png")
     output = temp / "preview-export.json"
     with patch.object(rota.filedialog, "asksaveasfilename", return_value=str(output)):
-        widget(dialog, ttk.Button, "Salvar arquivo…").invoke()
+        widget(dialog, ttk.Button, "Save file…").invoke()
     assert rota.read_json(output) == json.loads(sanitized)
     assert request["body"] == "mensagem pública e valor-manual"
     request.update(body_kind="json", body='{"code":876543,"status":"ok"}')
@@ -107,7 +107,7 @@ def interface(root, store, temp):
     preview = widget(dialog, tk.Text)
     start = preview.search("876543", "1.0")
     preview.tag_add("sel", start, f"{start}+6c")
-    widget(dialog, ttk.Button, "Ocultar seleção").invoke()
+    widget(dialog, ttk.Button, "Redact selection").invoke()
     exported = json.loads(preview.get("1.0", "end-1c"))
     assert json.loads(exported["roots"][0]["body"]) == {"code": None, "status": "ok"}
     assert request["body"] == '{"code":876543,"status":"ok"}'
