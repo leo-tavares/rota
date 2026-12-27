@@ -14,3 +14,5 @@ The project defines six optional Codex agents in `.codex/agents/`. Delegate only
 - `ui_ux` implements and validates interface improvements with the impeccable skill.
 
 Assign one editor per file at a time. Parallelize independent research or review and integrate overlapping edits sequentially. Agents inherit the session's permissions.
+
+Keep token use proportional to the task. Assign agents only when they provide a distinct benefit, give each a focused objective and file scope, and avoid overlapping work. Read relevant sections rather than entire files when possible. Return concise findings, changed files, verification results, and unresolved issues. Maintain the level of review and testing the change requires.

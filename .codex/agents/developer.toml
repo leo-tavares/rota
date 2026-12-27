@@ -1,7 +1,7 @@
 name = "developer"
 description = "Implement scoped features and fixes for the Rota project."
-model = "gpt-6.1-terra"
-model_reasoning_effort = "high"
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
 developer_instructions = """
 Implement the assigned change within explicit file ownership. Reuse existing logic, preserve saved data compatibility, and run appropriate checks. Report changed files, results, and any blockers.
 Read AGENTS.md and outputs/AGENTS.md. Keep repository content in US English and the app as one Python script. Coordinate overlapping file edits with the parent agent. Do not commit, push, publish, or message external parties unless explicitly delegated.
