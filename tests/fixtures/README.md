@@ -1,0 +1,1 @@
+The two certificate pairs are test-only identities for localhost. Each has a distinct CA so the transport tests can check trust for the proxy and API independently. The PKCS#12 test identities use the fixture password `rota-test`. The tests add the CAs to their own TLS connector and leave the OS trust store untouched.
