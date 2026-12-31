@@ -13,6 +13,8 @@ Rota is a Windows 11 desktop HTTP client written in Rust. Use US English in the 
 
 Start with the files in the relevant row. Run `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` before landing a cross-module change.
 
+Use the debug profile during development. See the [README](../README.md#restart-on-save) for automatic restarts. Use `cargo build --release --locked` only for final validation before publishing a release.
+
 Run `cargo test --locked --lib transport::tls_tests` after changing proxy or TLS behavior.
 
 - Preserve version 1 `relay-http` exports and the account-protected `relay-dpapi` workspace at `%LOCALAPPDATA%\RelayHTTP\workspace.json`. Keep network settings and origin approvals out of portable exports.

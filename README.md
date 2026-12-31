@@ -20,15 +20,33 @@ Rota is a native desktop HTTP client for Windows 11, built in Rust.
 - **Use an HTTP or HTTPS proxy.** Configure optional Basic Auth, bypass rules, and CONNECT tunnels for HTTPS APIs.
 - **Save your work locally.** Rota automatically saves changes and encrypts your workspace using your Windows account.
 
-## Run Rota
+## Develop Rota
 
-Install [stable Rust](https://www.rust-lang.org/tools/install) with the Windows C++ build tools. From the repository root, run
+Install [stable Rust](https://www.rust-lang.org/tools/install) with the Windows C++ build tools. From the repository root, use the incremental debug build to open the app.
 
 ```powershell
-cargo run --release --locked
+cargo run --locked
 ```
 
-Cargo downloads the dependencies and builds the app on the first run.
+Use `cargo check --locked --all-targets` for fast checks without linking the app.
+
+### Restart on save
+
+Install [Watchexec](https://watchexec.github.io/downloads/) and run this from the repository root.
+
+```powershell
+watchexec --restart --shell=none --watch src --watch-non-recursive . --exts rs,toml,lock -- cargo run --locked
+```
+
+Watchexec rebuilds the debug binary and restarts Rota after changes to Rust source or Cargo files. Restarting clears unsaved UI state.
+
+### Build for release
+
+Build `target/release/rota.exe` for final validation immediately before publishing a release.
+
+```powershell
+cargo build --release --locked
+```
 
 ## Try it with DummyJSON
 
