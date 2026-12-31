@@ -61,7 +61,7 @@ pub fn show(
     state: &mut State,
     selected: &str,
     editor: &mut Editor,
-    busy: bool,
+    busy: Option<&str>,
 ) -> Result {
     let mut result = Result {
         changed: false,
@@ -91,11 +91,55 @@ pub fn show(
     let title = item.name.clone();
     let kind = item.kind();
     let node = state.node_mut(selected).unwrap();
-    ui.heading(title);
-    if !parents.is_empty() {
-        ui.label(theme::subdued(parents));
-    }
     let is_request = node.request().is_some();
+    ui.horizontal(|ui| {
+        let width = ui.available_width();
+        let mut heading = egui::text::LayoutJob::default();
+        heading.append(
+            &title,
+            0.0,
+            egui::TextFormat {
+                font_id: egui::FontId::proportional(18.0),
+                color: theme::TEXT,
+                ..Default::default()
+            },
+        );
+        if !parents.is_empty() {
+            heading.append(
+                &format!("   {parents}"),
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::proportional(13.0),
+                    color: theme::MUTED,
+                    ..Default::default()
+                },
+            );
+        }
+        let env_width = (width * 0.34).min(240.0);
+        ui.allocate_ui_with_layout(
+            egui::vec2(width - env_width - 8.0, 28.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.add(egui::Label::new(heading).truncate())
+                    .on_hover_text(format!("{parents} / {title}"));
+            },
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add(
+                    egui::Button::new(theme::subdued(format!("Env · {environment_name}")))
+                        .truncate()
+                        .frame(false),
+                )
+                .on_hover_text(format!(
+                    "Resolved environment: {environment_name}. Click to change."
+                ))
+                .clicked()
+            {
+                editor.tab = Tab::Environment;
+            }
+        });
+    });
     if let Some(request) = node.request_mut() {
         ui.horizontal(|ui| {
             let custom = !METHODS.contains(&request.method.as_str());
@@ -122,29 +166,47 @@ pub fn show(
                 let input = ui.add(
                     TextEdit::singleline(&mut request.method)
                         .desired_width(95.0)
-                        .hint_text("Method name"),
+                        .hint_text(theme::subdued("Method name")),
                 );
                 if focus_custom {
                     input.request_focus();
                 }
                 result.changed |= input.changed();
             }
-            let button = if busy { "Cancel" } else { "Send" };
+            let sending = busy == Some(selected);
+            let button = if sending { "Cancel" } else { "Send" };
             let width = (ui.available_width() - 86.0).max(95.0);
             result.changed |= ui
                 .add_sized(
                     [width, 30.0],
                     TextEdit::singleline(&mut request.url)
                         .font(egui::TextStyle::Monospace)
-                        .hint_text("https://api.example.com"),
+                        .hint_text(theme::subdued("https://api.example.com")),
                 )
                 .changed();
-            if ui
-                .add_sized([70.0, 30.0], theme::primary(button))
-                .on_hover_text("Ctrl+Enter to send")
+            let action = if sending {
+                egui::Button::new(button)
+            } else {
+                theme::primary(button)
+            };
+            let response = ui.add_enabled(
+                busy.is_none() || sending,
+                action.min_size(egui::vec2(74.0, 30.0)),
+            );
+            if response
+                .on_hover_text(if sending {
+                    "Cancel this request"
+                } else {
+                    "Ctrl+Enter to send"
+                })
+                .on_disabled_hover_text("Wait for the active request or cancel it first.")
                 .clicked()
             {
-                result.command = Some(if busy { Command::Cancel } else { Command::Send });
+                result.command = Some(if sending {
+                    Command::Cancel
+                } else {
+                    Command::Send
+                });
             }
         });
         if request.method == "CONNECT" {
@@ -158,17 +220,23 @@ pub fn show(
         }
         if let Some(key) = &editor.missing {
             ui.horizontal(|ui| {
-                ui.colored_label(theme::WARNING, format!("Missing variable · {key}"));
                 if ui.button("Edit variable").clicked() {
                     result.command = Some(Command::EditVariable(key.clone()));
                 }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("Missing {key} in {environment_name}"))
+                            .color(theme::WARNING),
+                    )
+                    .truncate(),
+                );
             });
         }
     } else {
         ui.label(theme::subdued(format!("{} settings", kind.label())));
     }
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for (tab, name) in [
             (Tab::Params, "Params"),
             (Tab::Headers, "Headers"),
@@ -186,7 +254,7 @@ pub fn show(
     }
     ui.separator();
     ScrollArea::vertical()
-        .id_salt(("request_fields", selected))
+        .id_salt(("request_fields", selected, editor.tab as u8))
         .auto_shrink([false, false])
         .show(ui, |ui| match editor.tab {
             Tab::Auth => result.changed |= auth(ui, &mut node.auth, &effective_auth),
@@ -239,7 +307,7 @@ pub fn show(
                                         .add(
                                             TextEdit::singleline(&mut request.file)
                                                 .desired_width(f32::INFINITY)
-                                                .hint_text("File path"),
+                                                .hint_text(theme::subdued("File path")),
                                         )
                                         .changed();
                                 });
@@ -249,7 +317,7 @@ pub fn show(
                                     .code_editor()
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(6)
-                                    .hint_text("Request body")
+                                    .hint_text(theme::subdued("Request body"))
                                     .show(ui);
                                 result.changed |= output.response.changed();
                                 if let Some(position) = editor.json_cursor.take() {
@@ -375,15 +443,11 @@ fn pairs(ui: &mut Ui, rows: &mut Vec<Pair>, kind: Bulk, result: &mut Result) {
         }
     });
     let mut remove = None;
-    let width = ((ui.available_width() - 84.0) / 2.0).max(85.0);
+    let width = ((ui.available_width() - 100.0) / 2.0).max(80.0);
     Grid::new(kind.label())
         .num_columns(4)
         .striped(true)
         .show(ui, |ui| {
-            ui.label("");
-            ui.label(theme::subdued("Name"));
-            ui.label(theme::subdued("Value"));
-            ui.end_row();
             for (index, row) in rows.iter_mut().enumerate() {
                 ui.push_id(index, |ui| {
                     result.changed |= ui
@@ -391,11 +455,16 @@ fn pairs(ui: &mut Ui, rows: &mut Vec<Pair>, kind: Bulk, result: &mut Result) {
                         .on_hover_text("Include row in request")
                         .changed();
                     result.changed |= ui
-                        .add(TextEdit::singleline(&mut row.key).desired_width(width))
+                        .add(
+                            TextEdit::singleline(&mut row.key)
+                                .hint_text(theme::subdued("Name"))
+                                .desired_width(width),
+                        )
                         .changed();
                     result.changed |= ui
                         .add(
                             TextEdit::singleline(&mut row.value)
+                                .hint_text(theme::subdued("Value"))
                                 .desired_width(width)
                                 .password(
                                     matches!(kind, Bulk::Headers)

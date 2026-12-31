@@ -26,6 +26,11 @@ use crate::{
 
 const SAVE_DELAY: Duration = Duration::from_millis(400);
 
+enum RequestIssue {
+    Canceled,
+    Error(String),
+}
+
 struct Pending {
     id: String,
     task: JoinHandle<()>,
@@ -37,12 +42,13 @@ pub struct App {
     runtime: Runtime,
     pending: Option<Pending>,
     replies: HashMap<String, Reply>,
-    failed: HashMap<String, String>,
+    failed: HashMap<String, RequestIssue>,
     pub editor: Editor,
     pub viewer: Viewer,
     pub dialog: Option<Dialog>,
     pub open_folders: HashSet<String>,
     pub filter: String,
+    sidebar_hidden: bool,
     pub notice: Option<(String, bool)>,
     dirty: Option<Instant>,
     save_failed: bool,
@@ -65,6 +71,7 @@ impl App {
             dialog: None,
             open_folders: HashSet::new(),
             filter: String::new(),
+            sidebar_hidden: false,
             notice: None,
             dirty: None,
             save_failed: false,
@@ -133,6 +140,7 @@ impl App {
         if self.pending.is_some() {
             return;
         }
+        self.editor.missing = None;
         let request = match prepare(self.state(), &id, with_auth) {
             Ok(request) => request,
             Err(InputError::Approval(approval)) => {
@@ -151,11 +159,10 @@ impl App {
                     }
                     _ => {}
                 }
-                self.failed.insert(id, message);
+                self.failed.insert(id, RequestIssue::Error(message));
                 return;
             }
         };
-        self.editor.missing = None;
         self.failed.remove(&id);
         let (sender, finished) = mpsc::channel();
         let context = context.clone();
@@ -170,7 +177,7 @@ impl App {
     fn cancel(&mut self) {
         if let Some(pending) = self.pending.take() {
             pending.task.abort();
-            self.failed.insert(pending.id, "Request canceled.".into());
+            self.failed.insert(pending.id, RequestIssue::Canceled);
         }
     }
 
@@ -197,7 +204,7 @@ impl App {
                 }
             }
             Err(error) => {
-                self.failed.insert(id, error);
+                self.failed.insert(id, RequestIssue::Error(error));
             }
         }
     }
@@ -253,12 +260,22 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Rota");
+            ui.heading(egui::RichText::new("Rota").strong().color(theme::ACCENT));
+            if ui
+                .selectable_label(!self.sidebar_hidden, "Collections")
+                .on_hover_text("Toggle collections (Ctrl+B)")
+                .clicked()
+            {
+                self.sidebar_hidden = !self.sidebar_hidden;
+            }
             ui.separator();
-            if ui.button("Import…").clicked() {
+            if ui.add(egui::Button::new("Import…").frame(false)).clicked() {
                 self.import();
             }
-            if ui.button("Environments").clicked() {
+            if ui
+                .add(egui::Button::new("Environments").frame(false))
+                .clicked()
+            {
                 let selected = self.state().default_env.clone();
                 self.dialog = Some(Dialog::environments(selected));
             }
@@ -268,7 +285,10 @@ impl App {
                 .as_ref()
                 .is_some_and(|proxy| proxy.enabled);
             if ui
-                .button(if proxy_active { "Proxy on" } else { "Proxy" })
+                .add(
+                    egui::Button::new(if proxy_active { "Proxy on" } else { "Proxy" })
+                        .frame(proxy_active),
+                )
                 .clicked()
             {
                 self.dialog = Some(Dialog::Proxy {
@@ -288,7 +308,7 @@ impl App {
                     self.state_mut().default_env = default;
                     self.changed();
                 }
-                ui.label(theme::subdued("Active environment"));
+                ui.label(theme::subdued("Workspace default"));
             });
         });
         if let Some((notice, error)) = &self.notice {
@@ -310,7 +330,7 @@ impl App {
             pending,
             ..
         } = self;
-        let busy = pending.is_some();
+        let busy = pending.as_ref().map(|job| job.id.as_str());
         let result = editor::show(ui, &mut workspace.state, id, editor, busy);
         if result.changed {
             self.changed();
@@ -335,24 +355,32 @@ impl App {
     }
 
     fn response(&mut self, ui: &mut Ui, id: &str) {
-        if let Some(error) = self.failed.get(id) {
-            ui.colored_label(theme::ERROR, error);
-        }
-        if let Some(reply) = self.replies.get(id) {
-            if let Some(selection) = viewer::show(ui, &mut self.viewer, reply, id) {
-                self.variable(id, &selection.value, selection.name, false);
-            }
-        } else if self
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.id == id)
-        {
+        let sending = self.pending.as_ref().is_some_and(|job| job.id == id);
+        if sending {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label("Sending request…");
             });
-        } else {
-            ui.label(theme::subdued("Send this request to see the response."));
+        }
+        let issue = self.failed.get(id);
+        match issue {
+            Some(RequestIssue::Canceled) => {
+                ui.label(theme::subdued("Request canceled."));
+            }
+            Some(RequestIssue::Error(message)) if self.editor.missing.is_none() => {
+                ui.colored_label(theme::ERROR, message);
+            }
+            _ => {}
+        }
+        if let Some(reply) = self.replies.get(id) {
+            if sending || issue.is_some() {
+                ui.label(theme::subdued("Previous response"));
+            }
+            if let Some(selection) = viewer::show(ui, &mut self.viewer, reply, id) {
+                self.variable(id, &selection.value, selection.name, false);
+            }
+        } else if !sending && issue.is_none() {
+            ui.label(theme::subdued("Press Ctrl+Enter to send this request."));
         }
     }
 
@@ -478,6 +506,12 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, context: &Context, _frame: &mut eframe::Frame) {
+        self.render(context);
+    }
+}
+
+impl App {
+    fn render(&mut self, context: &Context) {
         self.poll();
         if let Some(dirty) = self.dirty.filter(|_| !self.save_failed) {
             if dirty.elapsed() >= SAVE_DELAY {
@@ -489,14 +523,50 @@ impl eframe::App for App {
         if context.input(|input| input.viewport().close_requested()) && !self.save() {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        if self.dialog.is_none() && context.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::B)) {
+            self.sidebar_hidden = !self.sidebar_hidden;
+        }
         TopBottomPanel::top("toolbar")
-            .frame(Frame::central_panel(&context.style()).inner_margin(Margin::symmetric(16, 9)))
+            .frame(
+                Frame::central_panel(&context.style())
+                    .fill(theme::PANEL)
+                    .inner_margin(Margin::symmetric(16, 9)),
+            )
             .show(context, |ui| self.toolbar(ui));
-        SidePanel::left("collections")
-            .default_width(245.0)
-            .min_width(190.0)
-            .max_width(380.0)
-            .show(context, |ui| collections::show(ui, self));
+        if !self.sidebar_hidden {
+            SidePanel::left("collections")
+                .frame(
+                    Frame::new()
+                        .fill(theme::SIDEBAR)
+                        .inner_margin(Margin::symmetric(10, 12)),
+                )
+                .default_width(258.0)
+                .min_width(210.0)
+                .max_width((context.screen_rect().width() - 490.0).clamp(210.0, 380.0))
+                .show(context, |ui| collections::show(ui, self));
+        }
+        if let Some(job) = &self.pending
+            && job.id != self.state().selected
+        {
+            let title = self
+                .state()
+                .path(&job.id)
+                .last()
+                .map_or("request", |node| &node.name);
+            let cancel = TopBottomPanel::top("in_flight")
+                .show(context, |ui| {
+                    ui.horizontal(|ui| {
+                        let cancel = ui.button("Cancel").clicked();
+                        ui.add(egui::Label::new(format!("Sending {title}…")).truncate());
+                        cancel
+                    })
+                    .inner
+                })
+                .inner;
+            if cancel {
+                self.cancel();
+            }
+        }
         let selected = self.state().selected.clone();
         let is_request = self
             .state()
@@ -505,12 +575,20 @@ impl eframe::App for App {
             .is_some_and(|node| node.request().is_some());
         CentralPanel::default().show(context, |ui| {
             if is_request {
-                TopBottomPanel::top("request")
+                let panel = TopBottomPanel::top("request")
                     .resizable(true)
-                    .default_height(260.0)
-                    .min_height(200.0)
-                    .max_height((ui.available_height() - 160.0).max(200.0))
+                    .default_height(266.0)
+                    .min_height(215.0)
+                    .max_height((ui.available_height() - 190.0).max(215.0))
                     .show_inside(ui, |ui| self.request_editor(ui, context, &selected));
+                let center = panel.response.rect.center_bottom();
+                ui.painter().line_segment(
+                    [
+                        center - egui::vec2(18.0, 0.0),
+                        center + egui::vec2(18.0, 0.0),
+                    ],
+                    egui::Stroke::new(3.0_f32, theme::MUTED),
+                );
                 CentralPanel::default().show_inside(ui, |ui| self.response(ui, &selected));
             } else {
                 self.request_editor(ui, context, &selected);
@@ -532,6 +610,82 @@ impl eframe::App for App {
             }
             if let Some(action) = result.action {
                 self.action(context, action);
+            }
+        }
+        theme::draw_focus(context);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::accesskit::Role;
+
+    #[test]
+    fn primary_controls_and_selection_are_accessible_across_window_sizes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = App::new(Workspace::open(directory.path()).unwrap()).unwrap();
+        let package = sharing::Package::decode(include_bytes!(
+            "../outputs/examples/dummyjson/dummyjson.rota.json"
+        ))
+        .unwrap();
+        sharing::import(app.state_mut(), package, None).unwrap();
+        let selected = app.state().roots[1].children()[0].children()[0].id.clone();
+        app.select(selected.clone());
+        app.replies.insert(
+            selected,
+            Reply {
+                status: 200,
+                reason: "OK".into(),
+                data: br#"{"products":[]}"#.to_vec(),
+                elapsed: Duration::from_millis(40),
+                truncated: false,
+                headers: Vec::new(),
+            },
+        );
+
+        for size in [egui::vec2(800.0, 600.0), egui::vec2(1240.0, 820.0)] {
+            for scale in [1.0, 1.25, 1.5] {
+                let ctx = Context::default();
+                theme::apply(&ctx);
+                ctx.enable_accesskit();
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                };
+                input
+                    .viewports
+                    .get_mut(&egui::ViewportId::ROOT)
+                    .unwrap()
+                    .native_pixels_per_point = Some(scale);
+                let _ = ctx.run(input.clone(), |ctx| app.render(ctx));
+                let output = ctx.run(input, |ctx| app.render(ctx));
+                let tree = output.platform_output.accesskit_update.unwrap();
+                let nodes = tree.nodes.iter().map(|(_, node)| node);
+                assert!(nodes.clone().any(|node| node.role() == Role::TreeItem
+                    && node.label() == Some("List products")
+                    && node.is_selected() == Some(true)));
+                for label in [
+                    "Send",
+                    "Params",
+                    "Environment",
+                    "Search",
+                    "Copy",
+                    "Bulk paste…",
+                ] {
+                    let control = nodes
+                        .clone()
+                        .find(|node| node.label() == Some(label))
+                        .unwrap_or_else(|| panic!("Missing {label}"));
+                    let bounds = control.bounds().unwrap();
+                    assert!(
+                        bounds.x0 >= 0.0
+                            && bounds.y0 >= 0.0
+                            && bounds.x1 <= f64::from(size.x * scale)
+                            && bounds.y1 <= f64::from(size.y * scale),
+                        "{label} outside {size:?} @ {scale}: {bounds:?}"
+                    );
+                }
             }
         }
     }
