@@ -192,50 +192,58 @@ impl ResultState {
 
 pub fn show(context: &egui::Context, dialog: &mut Dialog, state: &mut State) -> ResultState {
     let title = dialog.title();
-    let response = Modal::new(egui::Id::new(("rota_dialog", title))).show(context, |ui| {
-        ui.set_width(
-            if matches!(dialog, Dialog::Export(_) | Dialog::Environments(_)) {
-                620.0
-            } else {
-                455.0
-            },
-        );
-        ui.heading(title);
-        ui.separator();
-        let mut output = ResultState {
-            keep: true,
-            changed: false,
-            action: None,
-        };
-        match dialog {
-            Dialog::Name {
-                action,
-                name,
-                feedback,
-                focus,
-            } => name_dialog(ui, state, action, name, feedback, focus, &mut output),
-            Dialog::Move {
-                id,
-                destination,
-                feedback,
-            } => move_dialog(ui, state, id, destination, feedback, &mut output),
-            Dialog::Delete { id, name } => delete_dialog(ui, state, id, name, &mut output),
-            Dialog::Approval { id, approval } => approval_dialog(ui, id, approval, &mut output),
-            Dialog::Bulk {
-                id,
-                kind,
-                text,
-                feedback,
-            } => bulk_dialog(ui, state, id, *kind, text, feedback, &mut output),
-            Dialog::Proxy { settings, feedback } => {
-                proxy_dialog(ui, state, settings, feedback, &mut output)
+    let response = Modal::new(egui::Id::new(("rota_dialog", title)))
+        .frame(
+            egui::Frame::popup(&context.style())
+                .inner_margin(egui::Margin::same(theme::INSET))
+                .corner_radius(8),
+        )
+        .show(context, |ui| {
+            ui.set_width(
+                if matches!(dialog, Dialog::Export(_) | Dialog::Environments(_)) {
+                    620.0
+                } else {
+                    455.0
+                },
+            );
+            ui.heading(title);
+            ui.separator();
+            let mut output = ResultState {
+                keep: true,
+                changed: false,
+                action: None,
+            };
+            match dialog {
+                Dialog::Name {
+                    action,
+                    name,
+                    feedback,
+                    focus,
+                } => name_dialog(ui, state, action, name, feedback, focus, &mut output),
+                Dialog::Move {
+                    id,
+                    destination,
+                    feedback,
+                } => move_dialog(ui, state, id, destination, feedback, &mut output),
+                Dialog::Delete { id, name } => delete_dialog(ui, state, id, name, &mut output),
+                Dialog::Approval { id, approval } => approval_dialog(ui, id, approval, &mut output),
+                Dialog::Bulk {
+                    id,
+                    kind,
+                    text,
+                    feedback,
+                } => bulk_dialog(ui, state, id, *kind, text, feedback, &mut output),
+                Dialog::Proxy { settings, feedback } => {
+                    proxy_dialog(ui, state, settings, feedback, &mut output)
+                }
+                Dialog::Environments(manager) => {
+                    environments::show(ui, state, manager, &mut output)
+                }
+                Dialog::Export(draft) => export_dialog(ui, state, draft, &mut output),
+                Dialog::Variable(draft) => variable_dialog(ui, draft, &mut output),
             }
-            Dialog::Environments(manager) => environments::show(ui, state, manager, &mut output),
-            Dialog::Export(draft) => export_dialog(ui, state, draft, &mut output),
-            Dialog::Variable(draft) => variable_dialog(ui, draft, &mut output),
-        }
-        output
-    });
+            output
+        });
     let close = response.should_close();
     let mut result = response.inner;
     if close {
@@ -386,7 +394,7 @@ fn approval_dialog(ui: &mut Ui, id: &str, approval: &Approval, output: &mut Resu
         "Allow these credentials to be used for this origin.",
     ));
     ui.horizontal(|ui| {
-        if ui.add(theme::primary("Authorize and send")).clicked() {
+        if theme::primary(ui, "Authorize and send", true, 0.0).clicked() {
             output.close(Some(Action::Send {
                 id: id.into(),
                 approval: Some(approval.clone()),
@@ -680,8 +688,9 @@ pub(super) fn show_feedback(ui: &mut Ui, feedback: &str) {
 }
 
 pub(super) fn confirm_controls(ui: &mut Ui, action: &str, output: &mut ResultState) -> bool {
-    ui.horizontal(|ui| {
-        let clicked = ui.add(theme::primary(action)).clicked();
+    ui.add_space(theme::GAP);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let clicked = theme::primary(ui, action, true, 76.0).clicked();
         if ui.button("Cancel").clicked() {
             output.close(None);
         }

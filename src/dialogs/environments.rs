@@ -129,7 +129,7 @@ pub fn show(ui: &mut Ui, state: &mut State, manager: &mut Manager, result: &mut 
                                 .password(row.secret),
                         );
                         ui.checkbox(&mut row.secret, "");
-                        if ui.button("×").on_hover_text("Remove variable").clicked() {
+                        if theme::remove_button(ui, "Remove variable").clicked() {
                             remove = Some(index);
                         }
                     });
@@ -142,7 +142,7 @@ pub fn show(ui: &mut Ui, state: &mut State, manager: &mut Manager, result: &mut 
     }
     show_feedback(ui, &manager.feedback);
     ui.horizontal(|ui| {
-        if ui.add(theme::primary("Save")).clicked() {
+        if theme::primary(ui, "Save", true, 0.0).clicked() {
             match validate(draft) {
                 Ok(()) => {
                     let mut saved = draft.clone();

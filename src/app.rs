@@ -261,21 +261,25 @@ impl App {
     fn toolbar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.heading(egui::RichText::new("Rota").strong().color(theme::ACCENT));
-            if ui
-                .selectable_label(!self.sidebar_hidden, "Collections")
-                .on_hover_text("Toggle collections (Ctrl+B)")
-                .clicked()
+            if theme::quiet_controls(ui, |ui| {
+                ui.selectable_label(!self.sidebar_hidden, "Collections")
+            })
+            .on_hover_text("Toggle collections (Ctrl+B)")
+            .clicked()
             {
                 self.sidebar_hidden = !self.sidebar_hidden;
             }
             ui.separator();
-            if ui.add(egui::Button::new("Import…").frame(false)).clicked() {
+            let (import, environments) = theme::quiet_controls(ui, |ui| {
+                (
+                    ui.button("Import…").clicked(),
+                    ui.button("Environments").clicked(),
+                )
+            });
+            if import {
                 self.import();
             }
-            if ui
-                .add(egui::Button::new("Environments").frame(false))
-                .clicked()
-            {
+            if environments {
                 let selected = self.state().default_env.clone();
                 self.dialog = Some(Dialog::environments(selected));
             }
@@ -284,12 +288,13 @@ impl App {
                 .proxy
                 .as_ref()
                 .is_some_and(|proxy| proxy.enabled);
-            if ui
-                .add(
-                    egui::Button::new(if proxy_active { "Proxy on" } else { "Proxy" })
-                        .frame(proxy_active),
+            if theme::quiet_controls(ui, |ui| {
+                ui.selectable_label(
+                    proxy_active,
+                    if proxy_active { "Proxy on" } else { "Proxy" },
                 )
-                .clicked()
+            })
+            .clicked()
             {
                 self.dialog = Some(Dialog::Proxy {
                     settings: Box::new(self.state().proxy.clone().unwrap_or_default()),
@@ -530,7 +535,7 @@ impl App {
             .frame(
                 Frame::central_panel(&context.style())
                     .fill(theme::PANEL)
-                    .inner_margin(Margin::symmetric(16, 9)),
+                    .inner_margin(Margin::symmetric(theme::INSET, 8)),
             )
             .show(context, |ui| self.toolbar(ui));
         if !self.sidebar_hidden {
@@ -538,7 +543,7 @@ impl App {
                 .frame(
                     Frame::new()
                         .fill(theme::SIDEBAR)
-                        .inner_margin(Margin::symmetric(10, 12)),
+                        .inner_margin(Margin::symmetric(12, 12)),
                 )
                 .default_width(258.0)
                 .min_width(210.0)
@@ -577,7 +582,7 @@ impl App {
             if is_request {
                 let panel = TopBottomPanel::top("request")
                     .resizable(true)
-                    .default_height(266.0)
+                    .default_height(310.0)
                     .min_height(215.0)
                     .max_height((ui.available_height() - 190.0).max(215.0))
                     .show_inside(ui, |ui| self.request_editor(ui, context, &selected));
@@ -665,6 +670,22 @@ mod tests {
                 assert!(nodes.clone().any(|node| node.role() == Role::TreeItem
                     && node.label() == Some("List products")
                     && node.is_selected() == Some(true)));
+                for heading in ["Name", "Value"] {
+                    let header = nodes
+                        .clone()
+                        .find(|node| node.role() == Role::Label && node.value() == Some(heading))
+                        .unwrap();
+                    let row_label = format!("{heading}, row 1");
+                    let first_field = nodes
+                        .clone()
+                        .find(|node| node.label() == Some(row_label.as_str()))
+                        .unwrap();
+                    let inset = header.bounds().unwrap().x0 - first_field.bounds().unwrap().x0;
+                    assert!(
+                        (inset - 8.0).abs() < 1.0,
+                        "Misaligned {heading} column at {size:?} @ {scale}: {inset}"
+                    );
+                }
                 for label in [
                     "Send",
                     "Params",
@@ -672,10 +693,15 @@ mod tests {
                     "Search",
                     "Copy",
                     "Bulk paste…",
+                    "Name",
+                    "Value",
                 ] {
                     let control = nodes
                         .clone()
-                        .find(|node| node.label() == Some(label))
+                        .find(|node| {
+                            node.label() == Some(label)
+                                || node.role() == Role::Label && node.value() == Some(label)
+                        })
                         .unwrap_or_else(|| panic!("Missing {label}"));
                     let bounds = control.bounds().unwrap();
                     assert!(

@@ -7,7 +7,7 @@ use rota::{
     request::METHODS,
 };
 
-use crate::theme;
+use crate::theme::{self, CONTROL_HEIGHT, GAP};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -24,16 +24,6 @@ pub enum Bulk {
     Params,
     Headers,
     Form,
-}
-
-impl Bulk {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Params => "Params",
-            Self::Headers => "Headers",
-            Self::Form => "Form URL Encoded",
-        }
-    }
 }
 
 pub enum Command {
@@ -99,15 +89,15 @@ pub fn show(
             &title,
             0.0,
             egui::TextFormat {
-                font_id: egui::FontId::proportional(18.0),
+                font_id: egui::FontId::proportional(20.0),
                 color: theme::TEXT,
                 ..Default::default()
             },
         );
         if !parents.is_empty() {
             heading.append(
-                &format!("   {parents}"),
-                0.0,
+                &parents,
+                12.0,
                 egui::TextFormat {
                     font_id: egui::FontId::proportional(13.0),
                     color: theme::MUTED,
@@ -117,7 +107,7 @@ pub fn show(
         }
         let env_width = (width * 0.34).min(240.0);
         ui.allocate_ui_with_layout(
-            egui::vec2(width - env_width - 8.0, 28.0),
+            egui::vec2(width - env_width - GAP, CONTROL_HEIGHT),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.add(egui::Label::new(heading).truncate())
@@ -125,16 +115,16 @@ pub fn show(
             },
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .add(
+            if theme::quiet_controls(ui, |ui| {
+                ui.add(
                     egui::Button::new(theme::subdued(format!("Env · {environment_name}")))
-                        .truncate()
-                        .frame(false),
+                        .truncate(),
                 )
-                .on_hover_text(format!(
-                    "Resolved environment: {environment_name}. Click to change."
-                ))
-                .clicked()
+            })
+            .on_hover_text(format!(
+                "Resolved environment: {environment_name}. Click to change."
+            ))
+            .clicked()
             {
                 editor.tab = Tab::Environment;
             }
@@ -165,7 +155,9 @@ pub fn show(
             if !METHODS.contains(&request.method.as_str()) {
                 let input = ui.add(
                     TextEdit::singleline(&mut request.method)
-                        .desired_width(95.0)
+                        .desired_width(108.0)
+                        .min_size(egui::vec2(0.0, CONTROL_HEIGHT))
+                        .vertical_align(egui::Align::Center)
                         .hint_text(theme::subdued("Method name")),
                 );
                 if focus_custom {
@@ -175,24 +167,23 @@ pub fn show(
             }
             let sending = busy == Some(selected);
             let button = if sending { "Cancel" } else { "Send" };
-            let width = (ui.available_width() - 86.0).max(95.0);
+            let action_width = 80.0;
+            let width = ui.available_width() - GAP - action_width;
             result.changed |= ui
                 .add_sized(
-                    [width, 30.0],
+                    [width, CONTROL_HEIGHT],
                     TextEdit::singleline(&mut request.url)
                         .font(egui::TextStyle::Monospace)
-                        .hint_text(theme::subdued("https://api.example.com")),
+                        .hint_text(theme::subdued("https://api.example.com"))
+                        .margin(egui::Margin::symmetric(8, 4))
+                        .vertical_align(egui::Align::Center),
                 )
                 .changed();
-            let action = if sending {
-                egui::Button::new(button)
+            let response = if sending {
+                ui.add(egui::Button::new(button).min_size(egui::vec2(action_width, CONTROL_HEIGHT)))
             } else {
-                theme::primary(button)
+                theme::primary(ui, button, busy.is_none(), action_width)
             };
-            let response = ui.add_enabled(
-                busy.is_none() || sending,
-                action.min_size(egui::vec2(74.0, 30.0)),
-            );
             if response
                 .on_hover_text(if sending {
                     "Cancel this request"
@@ -236,18 +227,24 @@ pub fn show(
         ui.label(theme::subdued(format!("{} settings", kind.label())));
     }
 
-    ui.horizontal_wrapped(|ui| {
-        for (tab, name) in [
-            (Tab::Params, "Params"),
-            (Tab::Headers, "Headers"),
-            (Tab::Body, "Body"),
-            (Tab::Auth, "Auth"),
-            (Tab::Environment, "Environment"),
-        ] {
-            if is_request || matches!(tab, Tab::Auth | Tab::Environment) {
-                ui.selectable_value(&mut editor.tab, tab, name);
+    ui.add_space(2.0);
+    theme::quiet_controls(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (tab, name) in [
+                (Tab::Params, "Params"),
+                (Tab::Headers, "Headers"),
+                (Tab::Body, "Body"),
+                (Tab::Auth, "Auth"),
+                (Tab::Environment, "Environment"),
+            ] {
+                if (is_request || matches!(tab, Tab::Auth | Tab::Environment))
+                    && theme::tab(ui, editor.tab == tab, name).clicked()
+                {
+                    editor.tab = tab;
+                }
             }
-        }
+        })
     });
     if !is_request && !matches!(editor.tab, Tab::Auth | Tab::Environment) {
         editor.tab = Tab::Auth;
@@ -438,51 +435,83 @@ fn pairs(ui: &mut Ui, rows: &mut Vec<Pair>, kind: Bulk, result: &mut Result) {
             rows.push(Pair::new("", ""));
             result.changed = true;
         }
-        if ui.button("Bulk paste…").clicked() {
+        if theme::quiet_controls(ui, |ui| ui.button("Bulk paste…")).clicked() {
             result.command = Some(Command::Bulk(kind));
         }
     });
+    if rows.is_empty() {
+        let empty = match kind {
+            Bulk::Params => "No query parameters",
+            Bulk::Headers => "No request headers",
+            Bulk::Form => "No form fields",
+        };
+        ui.label(theme::subdued(empty));
+        return;
+    }
+
     let mut remove = None;
-    let width = ((ui.available_width() - 100.0) / 2.0).max(80.0);
-    Grid::new(kind.label())
-        .num_columns(4)
-        .striped(true)
-        .show(ui, |ui| {
-            for (index, row) in rows.iter_mut().enumerate() {
-                ui.push_id(index, |ui| {
-                    result.changed |= ui
-                        .checkbox(&mut row.enabled, "")
-                        .on_hover_text("Include row in request")
-                        .changed();
-                    result.changed |= ui
-                        .add(
-                            TextEdit::singleline(&mut row.key)
-                                .hint_text(theme::subdued("Name"))
-                                .desired_width(width),
-                        )
-                        .changed();
-                    result.changed |= ui
-                        .add(
-                            TextEdit::singleline(&mut row.value)
-                                .hint_text(theme::subdued("Value"))
-                                .desired_width(width)
-                                .password(
-                                    matches!(kind, Bulk::Headers)
-                                        && rota::sharing::sensitive_name(&row.key),
-                                ),
-                        )
-                        .changed();
-                    if ui
-                        .button(RichText::new("×").size(17.0))
-                        .on_hover_text("Remove row")
-                        .clicked()
-                    {
-                        remove = Some(index);
-                    }
+    let toggle_width = CONTROL_HEIGHT;
+    let width = (ui.available_width() - toggle_width - CONTROL_HEIGHT - GAP * 3.0) / 2.0;
+    let margin = egui::Margin::symmetric(8, 4);
+    ui.horizontal(|ui| {
+        ui.allocate_space(egui::vec2(toggle_width, 20.0));
+        for heading in ["Name", "Value"] {
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 20.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(width);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.add_space(f32::from(margin.left));
+                    ui.label(theme::subdued(heading).size(12.0));
+                },
+            );
+        }
+    });
+    for (index, row) in rows.iter_mut().enumerate() {
+        ui.push_id(index, |ui| {
+            ui.horizontal(|ui| {
+                let enabled = ui
+                    .allocate_ui_with_layout(
+                        egui::vec2(toggle_width, CONTROL_HEIGHT),
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| {
+                            ui.set_min_width(toggle_width);
+                            ui.checkbox(&mut row.enabled, "")
+                        },
+                    )
+                    .inner
+                    .on_hover_text("Include row in request");
+                ui.ctx().accesskit_node_builder(enabled.id, |node| {
+                    node.set_label(format!("Include row {}", index + 1))
                 });
-                ui.end_row();
-            }
+                result.changed |= enabled.changed();
+
+                let secret =
+                    matches!(kind, Bulk::Headers) && rota::sharing::sensitive_name(&row.key);
+                for (label, value, password) in [
+                    ("Name", &mut row.key, false),
+                    ("Value", &mut row.value, secret),
+                ] {
+                    let field = ui.add_sized(
+                        [width, CONTROL_HEIGHT],
+                        TextEdit::singleline(value)
+                            .margin(margin)
+                            .vertical_align(egui::Align::Center)
+                            .hint_text(theme::subdued(label))
+                            .password(password),
+                    );
+                    ui.ctx().accesskit_node_builder(field.id, |node| {
+                        node.set_label(format!("{label}, row {}", index + 1))
+                    });
+                    result.changed |= field.changed();
+                }
+                if theme::remove_button(ui, "Remove row").clicked() {
+                    remove = Some(index);
+                }
+            });
         });
+    }
     if let Some(index) = remove {
         rows.remove(index);
         result.changed = true;

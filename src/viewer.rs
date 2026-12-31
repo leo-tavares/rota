@@ -22,6 +22,7 @@ pub struct Viewer {
     header_tab: bool,
     search: Search,
     selection: Option<Captured>,
+    copy_feedback_until: f64,
 }
 
 #[derive(Clone)]
@@ -34,6 +35,7 @@ impl Viewer {
     pub fn reset(&mut self) {
         self.cached = None;
         self.texture = None;
+        self.copy_feedback_until = 0.0;
         self.selection = None;
         self.search.reindex = true;
     }
@@ -130,6 +132,7 @@ impl Search {
 pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> Option<Captured> {
     let mut save = None;
     let mut copy = false;
+    let now = ui.input(|input| input.time);
     let previous_tab = viewer.header_tab;
     let previous_mode = viewer.mode;
     ui.horizontal(|ui| {
@@ -138,7 +141,7 @@ pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> O
         egui::Frame::new()
             .fill(fill)
             .corner_radius(4)
-            .inner_margin(egui::Margin::symmetric(7, 4))
+            .inner_margin(egui::Margin::symmetric(8, 5))
             .show(ui, |ui| {
                 ui.set_max_width((ui.available_width() - 300.0).clamp(95.0, 300.0));
                 ui.add(egui::Label::new(RichText::new(&status).color(color).strong()).truncate())
@@ -155,24 +158,43 @@ pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> O
             if reply.truncated { "+" } else { "" }
         )));
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            copy = ui
-                .button("Copy")
-                .on_hover_text("Copy the current response view")
-                .clicked();
-            if ui.button("Search").on_hover_text("Ctrl+F").clicked() {
-                viewer.search.open = !viewer.search.open;
-                viewer.search.focus = viewer.search.open;
-                if !viewer.search.open {
-                    viewer.search.found.clear();
-                    viewer.search.reindex = true;
+            theme::quiet_controls(ui, |ui| {
+                let copied = now < viewer.copy_feedback_until;
+                let copy_button = ui.add(
+                    egui::Button::new(if copied { "Copied" } else { "Copy" })
+                        .min_size(egui::vec2(66.0, theme::CONTROL_HEIGHT)),
+                );
+                copy = copy_button
+                    .on_hover_text("Copy the current response view")
+                    .clicked();
+                if ui
+                    .selectable_label(viewer.search.open, "Search")
+                    .on_hover_text("Find in response (Ctrl+F)")
+                    .clicked()
+                {
+                    viewer.search.open = !viewer.search.open;
+                    viewer.search.focus = viewer.search.open;
+                    if !viewer.search.open {
+                        viewer.search.found.clear();
+                        viewer.search.reindex = true;
+                    }
                 }
-            }
+            });
         });
     });
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut viewer.header_tab, false, "Body");
-        ui.selectable_value(&mut viewer.header_tab, true, "Headers");
+        theme::quiet_controls(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if theme::tab(ui, !viewer.header_tab, "Body").clicked() {
+                viewer.header_tab = false;
+            }
+            if theme::tab(ui, viewer.header_tab, "Headers").clicked() {
+                viewer.header_tab = true;
+            }
+        });
         if !viewer.header_tab {
+            ui.separator();
+            ui.label(theme::subdued("Format"));
             egui::ComboBox::from_id_salt("response_format")
                 .selected_text(viewer.mode.label())
                 .show_ui(ui, |ui| {
@@ -188,6 +210,7 @@ pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> O
     if previous_tab != viewer.header_tab {
         viewer.search.reindex = true;
         viewer.selection = None;
+        viewer.copy_feedback_until = 0.0;
     }
     let view = viewer
         .cached
@@ -204,6 +227,10 @@ pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> O
             view.text.clone()
         };
         ui.ctx().copy_text(text);
+        viewer.copy_feedback_until = now + 1.4;
+        ui.ctx().request_repaint();
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(1400));
     }
     if ui.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::F)) {
         viewer.search.open = true;
@@ -279,8 +306,11 @@ fn search_bar(
 ) {
     ui.horizontal(|ui| {
         let width = (ui.available_width() - 280.0).clamp(95.0, 350.0);
-        let input = ui.add(
+        let input = ui.add_sized(
+            [width, theme::CONTROL_HEIGHT],
             TextEdit::singleline(&mut search.term)
+                .margin(egui::Margin::symmetric(8, 4))
+                .vertical_align(Align::Center)
                 .desired_width(width)
                 .hint_text(theme::subdued("Find in response")),
         );
@@ -305,14 +335,13 @@ fn search_bar(
         if previous || next {
             input.request_focus();
         }
-        if ui.button("Previous").clicked() || previous {
+        if theme::quiet_controls(ui, |ui| ui.button("Previous")).clicked() || previous {
             search.step(true);
         }
-        if ui.button("Next").clicked() || next {
+        if theme::quiet_controls(ui, |ui| ui.button("Next")).clicked() || next {
             search.step(false);
         }
-        if ui
-            .button("Close")
+        if theme::quiet_controls(ui, |ui| ui.button("Close"))
             .on_hover_text("Close search (Esc)")
             .clicked()
             || ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
@@ -370,6 +399,7 @@ fn text(
                 .desired_width(ui.available_width().max(160.0))
                 .layouter(&mut layouter)
                 .desired_rows(2)
+                .margin(egui::Margin::symmetric(10, 8))
                 .show(ui);
             if search.jump
                 && let Some(Found::Text(range)) = search.found.get(search.current)
@@ -420,6 +450,7 @@ fn table(
         let max_height = ui.available_height();
         let mut builder = TableBuilder::new(ui)
             .striped(true)
+            .cell_layout(egui::Layout::left_to_right(Align::Center))
             .resizable(true)
             .columns(
                 Column::initial(width).at_least(75.0).clip(true),
@@ -432,19 +463,21 @@ fn table(
             builder = builder.scroll_to_row(row, Some(Align::Center));
         }
         builder
-            .header(26.0, |mut header| {
+            .header(28.0, |mut header| {
                 for name in headings {
                     header.col(|ui| {
-                        ui.label(RichText::new(*name).strong());
+                        ui.add_space(6.0);
+                        ui.label(theme::subdued(*name).size(12.0));
                     });
                 }
             })
             .body(|body| {
-                body.rows(25.0, rows.len(), |mut row| {
+                body.rows(27.0, rows.len(), |mut row| {
                     let index = row.index();
                     for column in 0..headings.len() {
                         row.col(|ui| {
                             let value = rows[index].get(column).copied().unwrap_or_default();
+                            ui.add_space(6.0);
                             cell(ui, value, search.matching_cell(index, column), save);
                         });
                     }
