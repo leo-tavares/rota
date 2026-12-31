@@ -4,7 +4,7 @@ We built Rota to make API testing simpler. It’s a lightweight tool that focuse
 
 Rota is a native desktop HTTP client for Windows 11, built in Rust.
 
-![Rota's classic layout with a dark sidebar and phone icon. A GET request to a local DummyJSON demo shows the JSON body and response headers.](outputs/media/rota-classic-demo.gif)
+![Rota's classic layout with a dark sidebar and phone icon. A GET request to a local DummyJSON demo shows the JSON body and response headers.](docs/rota-classic-demo.gif)
 
 ## Key features
 
@@ -50,7 +50,7 @@ cargo build --release --locked
 
 ## Try it with DummyJSON
 
-Import the sample collection and send **List products** to see your first response. The 15 requests cover product queries and updates, HTTP headers, sign-in, authenticated profiles, session refresh, and common errors. [Get the collection and follow the walkthrough](outputs/examples/dummyjson/README.md)
+Import the sample collection and send **List products** to see your first response. The 15 requests cover product queries and updates, HTTP headers, sign-in, authenticated profiles, session refresh, and common errors. [Get the collection and follow the walkthrough](examples/dummyjson/README.md)
 
 ## Configure a proxy
 
@@ -70,4 +70,4 @@ Review the JSON preview before exporting. By default, Rota clears values in reco
 
 Rota opens existing Relay and Rota workspaces in `%LOCALAPPDATA%\RelayHTTP\`. It also imports version 1 JSON exports from earlier releases. Close any older Rota window before opening the same workspace.
 
-See the [developer guide](outputs/AGENTS.md) for test commands and a map of the codebase.
+See the [developer guide](AGENTS.md#development) for test commands and a map of the codebase.

@@ -767,10 +767,9 @@ mod tests {
     fn primary_controls_and_selection_are_accessible_across_window_sizes() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new(Workspace::open(directory.path()).unwrap()).unwrap();
-        let package = sharing::Package::decode(include_bytes!(
-            "../outputs/examples/dummyjson/dummyjson.rota.json"
-        ))
-        .unwrap();
+        let package =
+            sharing::Package::decode(include_bytes!("../examples/dummyjson/dummyjson.rota.json"))
+                .unwrap();
         sharing::import(app.state_mut(), package, None).unwrap();
         let selected = app.state().roots[1].children()[0].children()[0].id.clone();
         app.state_mut()

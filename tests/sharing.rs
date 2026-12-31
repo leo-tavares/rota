@@ -7,10 +7,8 @@ use rota::{
 
 #[test]
 fn sample_collection_imports_with_fresh_ids_and_usable_requests() {
-    let package = Package::decode(include_bytes!(
-        "../outputs/examples/dummyjson/dummyjson.rota.json"
-    ))
-    .unwrap();
+    let package =
+        Package::decode(include_bytes!("../examples/dummyjson/dummyjson.rota.json")).unwrap();
     let mut state = State::initial();
     let count = import(&mut state, package.clone(), None).unwrap();
     assert_eq!(count, (1, 1));

@@ -7,4 +7,4 @@ From the Rota repository root, run `powershell -NoProfile -ExecutionPolicy Remot
 
 The script uses an isolated workspace and a loopback fixture. It records one run through the GET request, JSON scrolling, and response headers. Open only the printed contact sheet to confirm those states, the current interface, and the phone icon. If the layout changed enough to miss a control, inspect the capture source and adjust the scripted interaction before recording again.
 
-The script prints the validated GIF path in a temporary directory. After the visual check, copy it to `outputs/media/rota-classic-demo.gif` and update the README image reference or alt text if needed. Keep the GIF capture and visual check separate from any requested commit or push.
+The script prints the validated GIF path in a temporary directory. After the visual check, copy it to `docs/rota-classic-demo.gif` and update the README image reference or alt text if needed. Keep the GIF capture and visual check separate from any requested commit or push.

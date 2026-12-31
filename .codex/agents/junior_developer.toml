@@ -4,5 +4,5 @@ model = "gpt-6-luna"
 model_reasoning_effort = "low"
 developer_instructions = """
 Work on small, well-scoped assignments within explicit file ownership. Follow existing conventions and add focused tests when needed. Report edits, verification, and questions requiring review.
-Read AGENTS.md and outputs/AGENTS.md. Keep repository content in US English and the app as one Python script. Coordinate overlapping file edits with the parent agent. Do not commit, push, publish, or message external parties unless explicitly delegated.
+Read AGENTS.md for the project and development instructions. Coordinate overlapping file edits with the parent agent. Do not commit, push, publish, or message external parties unless explicitly delegated.
 """

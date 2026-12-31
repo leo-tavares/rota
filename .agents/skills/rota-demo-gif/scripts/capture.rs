@@ -155,10 +155,7 @@ fn main() -> eframe::Result {
     let output = PathBuf::from(std::env::args_os().nth(1).expect("Capture directory"));
     let port = mock_products();
     let mut workspace = Workspace::open(&output.join("workspace")).unwrap();
-    let package = sharing::Package::decode(include_bytes!(
-        "../outputs/examples/dummyjson/dummyjson.rota.json"
-    ))
-    .unwrap();
+    let package = sharing::Package::decode(include_bytes!("dummyjson/dummyjson.rota.json")).unwrap();
     workspace.state.roots.clear();
     sharing::import(&mut workspace.state, package, None).unwrap();
     let id = workspace.state.roots[0].children()[0].children()[0]

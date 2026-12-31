@@ -1,6 +1,6 @@
 # Try Rota with DummyJSON
 
-1. [Download the DummyJSON collection](https://github.com/leo-tavares/rota/raw/refs/heads/main/outputs/examples/dummyjson/dummyjson.rota.json). If you cloned the repository, use `dummyjson.rota.json` in this folder.
+1. [Download the DummyJSON collection](https://github.com/leo-tavares/rota/raw/refs/heads/main/examples/dummyjson/dummyjson.rota.json). If you cloned the repository, use `dummyjson.rota.json` in this folder.
 2. In Rota, click **Import** and select the file. The collection comes with a **DummyJSON** environment already linked to it.
 3. Open **DummyJSON → Browse products → List products** and click **Send**. Look for `200 OK` and five items in the `products` array. Under **Params**, change `limit` to `2` and send the request again to compare the results.
 
