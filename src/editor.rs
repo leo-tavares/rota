@@ -59,17 +59,8 @@ pub fn show(
     };
     let path = state.path(selected);
     let Some(item) = path.last() else {
-        ui.heading("Collections");
-        ui.label(theme::subdued(
-            "Select a request or create a collection to get started.",
-        ));
         return result;
     };
-    let parents = path[..path.len() - 1]
-        .iter()
-        .map(|item| item.name.as_str())
-        .collect::<Vec<_>>()
-        .join("  /  ");
     let effective_auth = State::auth_source(&path).map_or("No Auth".into(), |node| {
         format!("{} from {}", node.auth.mode.label(), node.name)
     });
@@ -78,65 +69,19 @@ pub fn show(
         .environment(&environment_id)
         .map_or("No environment".into(), |env| env.name.clone());
     let environments = environment_choices(state, true);
-    let title = item.name.clone();
     let kind = item.kind();
     let node = state.node_mut(selected).unwrap();
     let is_request = node.request().is_some();
-    ui.horizontal(|ui| {
-        let width = ui.available_width();
-        let mut heading = egui::text::LayoutJob::default();
-        heading.append(
-            &title,
-            0.0,
-            egui::TextFormat {
-                font_id: egui::FontId::proportional(20.0),
-                color: theme::TEXT,
-                ..Default::default()
-            },
-        );
-        if !parents.is_empty() {
-            heading.append(
-                &parents,
-                12.0,
-                egui::TextFormat {
-                    font_id: egui::FontId::proportional(13.0),
-                    color: theme::MUTED,
-                    ..Default::default()
-                },
-            );
-        }
-        let env_width = (width * 0.34).min(240.0);
-        ui.allocate_ui_with_layout(
-            egui::vec2(width - env_width - GAP, CONTROL_HEIGHT),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.add(egui::Label::new(heading).truncate())
-                    .on_hover_text(format!("{parents} / {title}"));
-            },
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if theme::quiet_controls(ui, |ui| {
-                ui.add(
-                    egui::Button::new(theme::subdued(format!("Env · {environment_name}")))
-                        .truncate(),
-                )
-            })
-            .on_hover_text(format!(
-                "Resolved environment: {environment_name}. Click to change."
-            ))
-            .clicked()
-            {
-                editor.tab = Tab::Environment;
-            }
-        });
-    });
     if let Some(request) = node.request_mut() {
         ui.horizontal(|ui| {
             let custom = !METHODS.contains(&request.method.as_str());
             let mut focus_custom = false;
-            ComboBox::from_id_salt("set_method")
-                .selected_text(if custom { "Custom" } else { &request.method })
-                .width(82.0)
+            theme::combo_box("set_method")
+                .selected_text(
+                    theme::emphasis(if custom { "Custom" } else { &request.method })
+                        .color(theme::ACCENT),
+                )
+                .width(95.0)
                 .show_ui(ui, |ui| {
                     for &method in METHODS {
                         result.changed |= ui
@@ -167,7 +112,7 @@ pub fn show(
             }
             let sending = busy == Some(selected);
             let button = if sending { "Cancel" } else { "Send" };
-            let action_width = 80.0;
+            let action_width = 90.0;
             let width = ui.available_width() - GAP - action_width;
             result.changed |= ui
                 .add_sized(
@@ -227,28 +172,27 @@ pub fn show(
         ui.label(theme::subdued(format!("{} settings", kind.label())));
     }
 
-    ui.add_space(2.0);
-    theme::quiet_controls(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for (tab, name) in [
-                (Tab::Params, "Params"),
-                (Tab::Headers, "Headers"),
-                (Tab::Body, "Body"),
-                (Tab::Auth, "Auth"),
-                (Tab::Environment, "Environment"),
-            ] {
-                if (is_request || matches!(tab, Tab::Auth | Tab::Environment))
-                    && theme::tab(ui, editor.tab == tab, name).clicked()
-                {
-                    editor.tab = tab;
-                }
-            }
-        })
-    });
     if !is_request && !matches!(editor.tab, Tab::Auth | Tab::Environment) {
         editor.tab = Tab::Auth;
     }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let width = ((ui.available_width() - 16.0) / 5.0).min(100.0);
+        for (tab, name) in [
+            (Tab::Params, "Params"),
+            (Tab::Headers, "Headers"),
+            (Tab::Body, "Body"),
+            (Tab::Auth, "Auth"),
+            (Tab::Environment, "Environment"),
+        ] {
+            if (is_request || matches!(tab, Tab::Auth | Tab::Environment))
+                && theme::tab(ui, editor.tab == tab, name, width).clicked()
+            {
+                editor.tab = tab;
+            }
+        }
+    });
     ui.separator();
     ScrollArea::vertical()
         .id_salt(("request_fields", selected, editor.tab as u8))
@@ -258,7 +202,7 @@ pub fn show(
             Tab::Environment => {
                 ui.label("Environment");
                 result.changed |=
-                    pick_environment(ui, "node_environment", &mut node.env, &environments);
+                    pick_environment(ui, "node_environment", &mut node.env, &environments, 166.0);
                 ui.label(theme::subdued(format!(
                     "Resolved environment · {environment_name}"
                 )));
@@ -338,14 +282,14 @@ pub fn show(
     result
 }
 
-pub fn environment_combo(
-    ui: &mut Ui,
-    salt: &str,
-    value: &mut String,
-    state: &State,
-    inherit: bool,
-) -> bool {
-    pick_environment(ui, salt, value, &environment_choices(state, inherit))
+pub fn environment_combo(ui: &mut Ui, salt: &str, value: &mut String, state: &State) -> bool {
+    pick_environment(
+        ui,
+        salt,
+        value,
+        &environment_choices(state, false),
+        ui.available_width(),
+    )
 }
 
 fn environment_choices(state: &State, inherit: bool) -> Vec<(String, String)> {
@@ -368,15 +312,17 @@ fn pick_environment(
     salt: &str,
     value: &mut String,
     options: &[(String, String)],
+    width: f32,
 ) -> bool {
     let mut changed = false;
     let label = options
         .iter()
         .find(|(id, _)| id == value)
         .map_or("No environment", |(_, name)| name);
-    ComboBox::from_id_salt(salt)
+    theme::combo_box(salt)
         .selected_text(label)
-        .width(166.0)
+        .width(width)
+        .truncate()
         .show_ui(ui, |ui| {
             for (id, name) in options {
                 changed |= ui.selectable_value(value, id.clone(), name).changed();
@@ -430,15 +376,6 @@ fn auth(ui: &mut Ui, auth: &mut Auth, effective: &str) -> bool {
 }
 
 fn pairs(ui: &mut Ui, rows: &mut Vec<Pair>, kind: Bulk, result: &mut Result) {
-    ui.horizontal(|ui| {
-        if ui.button("Add row").clicked() {
-            rows.push(Pair::new("", ""));
-            result.changed = true;
-        }
-        if theme::quiet_controls(ui, |ui| ui.button("Bulk paste…")).clicked() {
-            result.command = Some(Command::Bulk(kind));
-        }
-    });
     if rows.is_empty() {
         let empty = match kind {
             Bulk::Params => "No query parameters",
@@ -446,28 +383,33 @@ fn pairs(ui: &mut Ui, rows: &mut Vec<Pair>, kind: Bulk, result: &mut Result) {
             Bulk::Form => "No form fields",
         };
         ui.label(theme::subdued(empty));
-        return;
     }
-
     let mut remove = None;
     let toggle_width = CONTROL_HEIGHT;
-    let width = (ui.available_width() - toggle_width - CONTROL_HEIGHT - GAP * 3.0) / 2.0;
+    let available = ui.available_width() - toggle_width - CONTROL_HEIGHT - GAP * 3.0;
+    let key_width = available * 0.4;
+    let value_width = available - key_width;
     let margin = egui::Margin::symmetric(8, 4);
-    ui.horizontal(|ui| {
-        ui.allocate_space(egui::vec2(toggle_width, 20.0));
-        for heading in ["Name", "Value"] {
-            ui.allocate_ui_with_layout(
-                egui::vec2(width, 20.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_min_width(width);
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.add_space(f32::from(margin.left));
-                    ui.label(theme::subdued(heading).size(12.0));
-                },
+    if !rows.is_empty() {
+        ui.horizontal(|ui| {
+            ui.add_sized(
+                [toggle_width, 20.0],
+                egui::Label::new(theme::emphasis("Use").size(12.0).color(theme::MUTED)),
             );
-        }
-    });
+            for (heading, width) in [("Name", key_width), ("Value", value_width)] {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, 20.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(width);
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(f32::from(margin.left));
+                        ui.label(theme::emphasis(heading).size(12.0).color(theme::MUTED));
+                    },
+                );
+            }
+        });
+    }
     for (index, row) in rows.iter_mut().enumerate() {
         ui.push_id(index, |ui| {
             ui.horizontal(|ui| {
@@ -477,7 +419,7 @@ fn pairs(ui: &mut Ui, rows: &mut Vec<Pair>, kind: Bulk, result: &mut Result) {
                         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                         |ui| {
                             ui.set_min_width(toggle_width);
-                            ui.checkbox(&mut row.enabled, "")
+                            theme::include_checkbox(ui, &mut row.enabled)
                         },
                     )
                     .inner
@@ -489,9 +431,9 @@ fn pairs(ui: &mut Ui, rows: &mut Vec<Pair>, kind: Bulk, result: &mut Result) {
 
                 let secret =
                     matches!(kind, Bulk::Headers) && rota::sharing::sensitive_name(&row.key);
-                for (label, value, password) in [
-                    ("Name", &mut row.key, false),
-                    ("Value", &mut row.value, secret),
+                for (label, value, password, width) in [
+                    ("Name", &mut row.key, false, key_width),
+                    ("Value", &mut row.value, secret, value_width),
                 ] {
                     let field = ui.add_sized(
                         [width, CONTROL_HEIGHT],
@@ -516,4 +458,20 @@ fn pairs(ui: &mut Ui, rows: &mut Vec<Pair>, kind: Bulk, result: &mut Result) {
         rows.remove(index);
         result.changed = true;
     }
+    theme::quiet_controls(ui, |ui| {
+        ui.horizontal(|ui| {
+            let add = match kind {
+                Bulk::Params => "+ Add parameter",
+                Bulk::Headers => "+ Add header",
+                Bulk::Form => "+ Add field",
+            };
+            if ui.button(theme::subdued(add)).clicked() {
+                rows.push(Pair::new("", ""));
+                result.changed = true;
+            }
+            if ui.button(theme::subdued("Bulk paste…")).clicked() {
+                result.command = Some(Command::Bulk(kind));
+            }
+        });
+    });
 }

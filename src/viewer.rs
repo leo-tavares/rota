@@ -136,39 +136,55 @@ pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> O
     let previous_tab = viewer.header_tab;
     let previous_mode = viewer.mode;
     ui.horizontal(|ui| {
+        ui.label(theme::emphasis("Response").size(17.0));
         let (color, fill) = theme::status(reply.status);
         let status = format!("{} {}", reply.status, reply.reason);
         egui::Frame::new()
             .fill(fill)
             .corner_radius(4)
-            .inner_margin(egui::Margin::symmetric(8, 5))
+            .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
-                ui.set_max_width((ui.available_width() - 300.0).clamp(95.0, 300.0));
-                ui.add(egui::Label::new(RichText::new(&status).color(color).strong()).truncate())
+                ui.set_max_width((ui.available_width() - 144.0).clamp(95.0, 240.0));
+                ui.add(egui::Label::new(RichText::new(&status).size(12.0).color(color)).truncate())
                     .on_hover_text(&status);
             });
-        ui.label(theme::subdued(format!("{} ms", reply.elapsed.as_millis())));
         let unit = if reply.data.len() < 1024 {
             format!("{} B", reply.data.len())
         } else {
             format!("{:.1} KiB", reply.data.len() as f32 / 1024.0)
         };
-        ui.label(theme::subdued(format!(
-            "{unit}{}",
-            if reply.truncated { "+" } else { "" }
-        )));
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            ui.label(
+                theme::subdued(format!(
+                    "{} ms   ·   {unit}{}",
+                    reply.elapsed.as_millis(),
+                    if reply.truncated { "+" } else { "" }
+                ))
+                .monospace()
+                .size(12.0),
+            );
+        });
+    });
+    ui.horizontal(|ui| {
+        if theme::tab(ui, !viewer.header_tab, "Body", 94.0).clicked() {
+            viewer.header_tab = false;
+        }
+        let headers = format!("Headers ({})", reply.headers.len());
+        if theme::tab(ui, viewer.header_tab, &headers, 97.0).clicked() {
+            viewer.header_tab = true;
+        }
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             theme::quiet_controls(ui, |ui| {
                 let copied = now < viewer.copy_feedback_until;
                 let copy_button = ui.add(
-                    egui::Button::new(if copied { "Copied" } else { "Copy" })
-                        .min_size(egui::vec2(66.0, theme::CONTROL_HEIGHT)),
+                    egui::Button::new(theme::subdued(if copied { "Copied" } else { "Copy" }))
+                        .min_size(egui::vec2(60.0, theme::CONTROL_HEIGHT)),
                 );
                 copy = copy_button
                     .on_hover_text("Copy the current response view")
                     .clicked();
                 if ui
-                    .selectable_label(viewer.search.open, "Search")
+                    .selectable_label(viewer.search.open, theme::subdued("Search"))
                     .on_hover_text("Find in response (Ctrl+F)")
                     .clicked()
                 {
@@ -180,29 +196,28 @@ pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> O
                     }
                 }
             });
-        });
-    });
-    ui.horizontal(|ui| {
-        theme::quiet_controls(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            if theme::tab(ui, !viewer.header_tab, "Body").clicked() {
-                viewer.header_tab = false;
+            if !viewer.header_tab {
+                let label = if viewer.mode == Mode::Auto {
+                    let view = viewer
+                        .cached
+                        .get_or_insert_with(|| response::view(reply, viewer.mode));
+                    format!("Auto · {}", view.mode.label())
+                } else {
+                    viewer.mode.label().into()
+                };
+                let response = theme::combo_box("response_format")
+                    .selected_text(label)
+                    .width(138.0_f32.min(ui.available_width()))
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for mode in Mode::ALL {
+                            ui.selectable_value(&mut viewer.mode, mode, mode.label());
+                        }
+                    })
+                    .response;
+                response.on_hover_text("Response format");
             }
-            if theme::tab(ui, viewer.header_tab, "Headers").clicked() {
-                viewer.header_tab = true;
-            }
         });
-        if !viewer.header_tab {
-            ui.separator();
-            ui.label(theme::subdued("Format"));
-            egui::ComboBox::from_id_salt("response_format")
-                .selected_text(viewer.mode.label())
-                .show_ui(ui, |ui| {
-                    for mode in Mode::ALL {
-                        ui.selectable_value(&mut viewer.mode, mode, mode.label());
-                    }
-                });
-        }
     });
     if previous_mode != viewer.mode {
         viewer.reset();
@@ -369,10 +384,10 @@ fn text(
             let mut layouter = |ui: &Ui, text: &str, width: f32| {
                 let wrap = if raw { f32::INFINITY } else { width };
                 let mut job =
-                    LayoutJob::simple(text.into(), FontId::monospace(14.0), theme::TEXT, wrap);
+                    LayoutJob::simple(text.into(), FontId::monospace(13.0), theme::TEXT, wrap);
                 if let Some(Found::Text(range)) = search.found.get(search.current) {
                     let format = egui::TextFormat {
-                        font_id: FontId::monospace(14.0),
+                        font_id: FontId::monospace(13.0),
                         color: theme::TEXT,
                         ..Default::default()
                     };
@@ -396,6 +411,7 @@ fn text(
             };
             let output = TextEdit::multiline(&mut text)
                 .code_editor()
+                .frame(false)
                 .desired_width(ui.available_width().max(160.0))
                 .layouter(&mut layouter)
                 .desired_rows(2)
