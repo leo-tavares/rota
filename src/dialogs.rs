@@ -255,7 +255,7 @@ fn name_dialog(
 ) {
     let response = ui.add(
         TextEdit::singleline(name)
-            .hint_text("Name")
+            .hint_text(theme::subdued("Name"))
             .desired_width(f32::INFINITY),
     );
     if *focus {
@@ -343,18 +343,12 @@ fn move_dialog(
     }
     let mut choices = Vec::new();
     parents(&state.roots, id, "", &mut choices);
-    let name = choices
-        .iter()
-        .find(|(id, _)| id == destination)
-        .map_or("Choose a collection or folder", |(_, name)| name);
-    ComboBox::from_id_salt("move_target")
-        .selected_text(name)
-        .width(390.0)
-        .show_ui(ui, |ui| {
-            for (id, name) in choices {
-                ui.selectable_value(destination, id, name);
-            }
-        });
+    ui.label(theme::subdued("Select a destination"));
+    ScrollArea::vertical().max_height(235.0).show(ui, |ui| {
+        for (parent, path) in choices {
+            ui.selectable_value(destination, parent, path);
+        }
+    });
     show_feedback(ui, feedback);
     if confirm_controls(ui, "Move", output) {
         match state.move_node(id, destination) {
@@ -485,7 +479,8 @@ fn proxy_dialog(
             ui.end_row();
             ui.label("Bypass");
             ui.add(
-                TextEdit::singleline(&mut settings.bypass).hint_text("localhost, *.example.com"),
+                TextEdit::singleline(&mut settings.bypass)
+                    .hint_text(theme::subdued("localhost, *.example.com")),
             );
             ui.end_row();
         });

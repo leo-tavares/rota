@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use eframe::egui::{RichText, ScrollArea, TextEdit, Ui};
+use eframe::egui::{self, RichText, ScrollArea, TextEdit, Ui};
 use rota::{
     model::{Kind, Node},
     sharing::Selection,
@@ -51,7 +51,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     });
     ui.add(
         TextEdit::singleline(&mut app.filter)
-            .hint_text("Filter by name")
+            .hint_text(theme::subdued("Filter by name"))
             .desired_width(f32::INFINITY),
     );
     ui.separator();
@@ -96,31 +96,112 @@ fn tree(
     let request = node.request();
     ui.push_id(&node.id, |ui| {
         ui.horizontal(|ui| {
-            ui.add_space((depth.min(14) * 11) as f32);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.add_space((depth.min(5) * 9) as f32);
+            let active = selected == node.id;
             if let Some(request) = request {
-                let method = request.method.chars().take(7).collect::<String>();
-                ui.label(
-                    RichText::new(method)
-                        .monospace()
-                        .small()
-                        .color(theme::ACCENT),
+                let method = RichText::new(&request.method)
+                    .monospace()
+                    .size(11.0)
+                    .color(theme::ACCENT);
+                ui.add_sized([49.0, 28.0], egui::Label::new(method).truncate())
+                    .on_hover_text(&request.method);
+            } else {
+                let toggle = ui.add(
+                    egui::Button::new("")
+                        .frame(false)
+                        .min_size(egui::vec2(25.0, 26.0)),
                 );
-            } else if ui
-                .small_button(if expanded { "−" } else { "+" })
-                .on_hover_text("Expand or collapse")
-                .clicked()
-            {
-                if expanded {
-                    open.remove(&node.id);
+                let label = if expanded { "Collapse" } else { "Expand" };
+                ui.ctx().accesskit_node_builder(toggle.id, |data| {
+                    data.set_label(format!("{label} {}", node.name))
+                });
+                let center = toggle.rect.center();
+                let offsets = if expanded {
+                    [(-4., -2.), (0., 2.), (4., -2.)]
                 } else {
-                    open.insert(node.id.clone());
+                    [(-2., -4.), (2., 0.), (-2., 4.)]
+                };
+                let points = offsets.map(|(x, y)| center + egui::vec2(x, y));
+                ui.painter().add(egui::Shape::line(
+                    points.to_vec(),
+                    egui::Stroke::new(1.6_f32, theme::MUTED),
+                ));
+                if toggle.on_hover_text(label).clicked() && filter.is_empty() {
+                    if expanded {
+                        open.remove(&node.id);
+                    } else {
+                        open.insert(node.id.clone());
+                    }
                 }
             }
-            let name = ui.selectable_label(selected == node.id, &node.name);
+            let width = (ui.available_width() - 35.0).max(45.0);
+            let label = if active {
+                RichText::new(&node.name).strong().color(theme::ACCENT)
+            } else {
+                RichText::new(&node.name)
+            };
+            let name = ui
+                .allocate_ui_with_layout(
+                    egui::vec2(width, 28.0),
+                    egui::Layout::top_down_justified(egui::Align::Min),
+                    |ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                        ui.add(egui::SelectableLabel::new(active, label))
+                    },
+                )
+                .inner
+                .on_hover_text(&node.name);
+            ui.ctx().accesskit_node_builder(name.id, |data| {
+                data.set_role(egui::accesskit::Role::TreeItem);
+                data.set_selected(active);
+                data.set_label(node.name.as_str());
+                if request.is_none() {
+                    data.set_expanded(expanded);
+                }
+            });
+            if active {
+                ui.painter().rect_stroke(
+                    name.rect,
+                    5,
+                    egui::Stroke::new(1.5_f32, theme::ACCENT),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if name.has_focus()
+                || (active
+                    && ui.memory(|mem| {
+                        mem.focused().is_none()
+                            && !mem.any_popup_open()
+                            && mem.top_modal_layer().is_none()
+                    }))
+            {
+                if name.has_focus() && request.is_none() && filter.is_empty() {
+                    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+                    {
+                        open.insert(node.id.clone());
+                    }
+                    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
+                    {
+                        open.remove(&node.id);
+                    }
+                }
+                if request.is_some()
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::D))
+                {
+                    *event = Some(Event::Operation(node.id.clone(), Operation::Duplicate));
+                }
+                if node.kind() != Kind::Collection
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::M))
+                {
+                    *event = Some(Event::Operation(node.id.clone(), Operation::Move));
+                }
+            }
             if name.clicked() {
+                name.request_focus();
                 *event = Some(Event::Select(node.id.clone()));
             }
-            if name.double_clicked() && request.is_none() {
+            if name.double_clicked() && request.is_none() && filter.is_empty() {
                 if expanded {
                     open.remove(&node.id);
                 } else {
@@ -129,7 +210,13 @@ fn tree(
             }
             name.context_menu(|ui| menu(ui, node, event));
             if selected == node.id {
-                ui.menu_button("…", |ui| menu(ui, node, event));
+                let options = ui.menu_button("…", |ui| menu(ui, node, event)).response;
+                ui.ctx().accesskit_node_builder(options.id, |data| {
+                    data.set_label(format!("Options for {}", node.name))
+                });
+                options.on_hover_text(
+                    "Options · Focus the item to move (Ctrl+M) or duplicate a request (Ctrl+D)",
+                );
             }
         });
     });
@@ -221,7 +308,9 @@ fn apply(app: &mut App, id: String, operation: Operation) {
             })
         }
         Operation::Duplicate => match app.state_mut().duplicate_request(&id) {
-            Ok(new_id) => app.select(new_id),
+            Ok(new_id) => {
+                app.select(new_id);
+            }
             Err(error) => app.notify(error, true),
         },
         Operation::Delete => {
