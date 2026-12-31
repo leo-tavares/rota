@@ -21,7 +21,7 @@ You can run these ten requests in any order. DummyJSON simulates writes. PUT, PA
 | Inspect HTTP | OPTIONS · Check PATCH support (CORS) | `204`. Look for `PATCH` in the `Access-Control-Allow-Methods` response header. |
 | Inspect HTTP | GET · Get a missing product (404) | `404` is expected. The `message` field explains the error. |
 
-To change values across requests, click **Manage** in the sidebar and select the **DummyJSON** environment. Edit `product_id` to choose a product, `limit` to change the page size, or `search_term` to change the search query.
+To change values across requests, click **Environments** in the toolbar and select **DummyJSON**. Edit `product_id` to choose a product, `limit` to change the page size, or `search_term` to change the search query. Click **Save**.
 
 ## Authentication
 
@@ -29,7 +29,7 @@ Open **Authentication** to try DummyJSON’s public demo account, `emilys`. If y
 
 1. Send **Sign in with the demo account** (`POST /auth/login`). The `200` response includes `accessToken` and `refreshToken`.
 2. Select the full value of `accessToken` in the JSON response. Right-click it and choose **Save to environment**. Confirm the variable name is `access_token` and click **Save**. Repeat for `refreshToken` using `refresh_token`. Rota marks both tokens as secret.
-3. Send **Get my profile** (`GET /auth/me`). When Rota asks for permission to send the bearer token, verify that the origin is `https://dummyjson.com:443` and click **Authorize this origin**. Expect `200` and a `username` of `emilys`.
+3. Send **Get my profile** (`GET /auth/me`). Verify that the origin is `https://dummyjson.com:443` and click **Authorize and send**. Expect `200` and a `username` of `emilys`.
 4. Send **Refresh session** (`POST /auth/refresh`). Save both tokens from the `200` response to the same variables, then send **Get my profile** again to confirm you still have access.
 
 You can run both error cases at any time. **Sign in with an incorrect password** returns `400`. **Get profile without a token** returns `401`, even after a successful sign-in.

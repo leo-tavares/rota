@@ -2,9 +2,7 @@
 
 We built Rota to make API testing simpler. It’s a lightweight tool that focuses on what matters most.
 
-Rota is a desktop HTTP client for Windows 11, built with Python and Tkinter.
-
-*Put your APIs to the test.*
+Rota is a native desktop HTTP client for Windows 11, built in Rust.
 
 ![Rota sends a GET request for 20 products and scrolls through the JSON response.](outputs/media/rota-controles.gif)
 
@@ -12,7 +10,7 @@ Rota is a desktop HTTP client for Windows 11, built with Python and Tkinter.
 
 - **Send and cancel HTTP and HTTPS requests.** Choose a standard or custom method, add query parameters and headers, and send JSON, plain text, form data, or a file. Press `Ctrl+Enter` to send.
 - **Paste multiple parameters or headers.** Paste `limit=20&skip=40` in **Params** or one `Name: value` pair per line in **Headers**. **Bulk paste** creates editable rows and preserves duplicate keys.
-- **Organize and duplicate requests.** Group requests in collections and folders, filter by name, and move or rename items. Choose **Options → Duplicate** to try a change on a copy in the same folder.
+- **Organize and duplicate requests.** Group requests in collections and folders, filter by name, and move or rename items. Right-click a request and choose **Duplicate** to make a copy in the same folder.
 - **Reuse environments and credentials.** Reference `{{variables}}` in URLs, headers, request bodies, and auth settings. Requests can inherit settings from a parent folder or collection. Rota asks you to approve each origin before sending credentials configured in **Auth**.
 - **Fix request errors.** If a variable is missing, Rota identifies the environment and offers **Edit variable**. For invalid JSON, Rota opens **Body** and moves the cursor to the error.
 - **Inspect responses.** Check the status, elapsed time, size, and headers. Preview up to 512 KiB of the response body as formatted JSON, a CSV, TSV, or NDJSON table, an XML tree, a PNG image, text, raw data, hex, or Base64.
@@ -24,13 +22,13 @@ Rota is a desktop HTTP client for Windows 11, built with Python and Tkinter.
 
 ## Run Rota
 
-You’ll need Python 3.10 or later with Tkinter. From the repository root, run
+Install [stable Rust](https://www.rust-lang.org/tools/install) with the Windows C++ build tools. From the repository root, run
 
 ```powershell
-py outputs/rota.py
+cargo run --release --locked
 ```
 
-You can also download [rota.py](outputs/rota.py) on its own and run `py rota.py` from the folder where you saved it. Rota uses only the Python standard library.
+Cargo downloads the dependencies and builds the app on the first run.
 
 ## Try it with DummyJSON
 
@@ -38,9 +36,9 @@ Import the sample collection and send **List products** to see your first respon
 
 ## Configure a proxy
 
-Click the proxy button in the top bar. Select **Use proxy**, choose the protocol, and enter the server and port. If the proxy requires credentials, select **Use Basic Auth**. Click **Save** to apply the settings to future requests in this workspace.
+Click **Proxy** in the top bar. Select **Use a proxy**, choose the protocol, and enter the host and port. If the proxy requires credentials, select **Use Basic Auth for the proxy**. Click **Save** to apply the settings to future requests in this workspace.
 
-Under **Bypass proxy for**, enter hostnames or IP addresses separated by commas. For example, `localhost, 127.0.0.1, *.example.com` routes local requests and requests to subdomains of `example.com` directly. Add `example.com` to include the domain itself.
+In **Bypass**, enter hostnames or IP addresses separated by commas. For example, `localhost, 127.0.0.1, *.example.com` routes local requests and requests to subdomains of `example.com` directly. Add `example.com` to include the domain itself.
 
 With an **HTTPS proxy**, Rota verifies the proxy certificate before sending credentials. For an HTTPS API, it also verifies the API certificate inside the CONNECT tunnel. With an **HTTP proxy**, Basic Auth credentials travel unencrypted to the proxy, even when the API uses HTTPS. Rota requires your explicit approval for this, including when you open older proxy settings.
 
@@ -52,6 +50,6 @@ Review the JSON preview before exporting. By default, Rota clears values in reco
 
 ## Local data and development
 
-Rota stores your workspace and network preferences in `%LOCALAPPDATA%\RelayHTTP\`. It keeps this folder name for compatibility with Relay and can import collections exported from earlier versions.
+Rota opens existing Relay and Rota workspaces in `%LOCALAPPDATA%\RelayHTTP\`. It also imports version 1 JSON exports from earlier releases. Close any older Rota window before opening the same workspace.
 
 See the [developer guide](outputs/AGENTS.md) for test commands and a map of the codebase.
