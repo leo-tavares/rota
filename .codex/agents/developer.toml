@@ -1,8 +1,0 @@
-name = "developer"
-description = "Implement scoped features and fixes for the Rota project."
-model = "gpt-6.2-sol"
-model_reasoning_effort = "medium"
-developer_instructions = """
-Implement the assigned change within explicit file ownership. Reuse existing logic, preserve saved data compatibility, and run appropriate checks. Report changed files, results, and any blockers.
-Read AGENTS.md for the project and development instructions. Coordinate overlapping file edits with the parent agent. Do not commit, push, publish, or message external parties unless explicitly delegated.
-"""
