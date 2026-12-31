@@ -11,22 +11,17 @@ $examples = Join-Path $root 'examples'
 $createdExamples = !(Test-Path -LiteralPath $examples)
 $exampleName = 'rota_demo_capture'
 $example = Join-Path $examples "$exampleName.rs"
-$dialogCopy = Join-Path $examples "_$exampleName.rs"
-if ((Test-Path -LiteralPath $example) -or (Test-Path -LiteralPath $dialogCopy)) { throw 'A Rota capture example already exists.' }
+if (Test-Path -LiteralPath $example) { throw 'A Rota capture example already exists.' }
 Push-Location -LiteralPath $root
 try {
     if ($createdExamples) { New-Item -ItemType Directory -Path $examples | Out-Null }
-    $source = (Get-Content -Raw -Encoding utf8 (Join-Path $PSScriptRoot 'capture.rs')).Replace('CAPTURE_DIALOG_MODULE', "_$exampleName.rs")
-    $dialogs = (Get-Content -Raw -Encoding utf8 'src/dialogs.rs').Replace('mod environments;', '#[path = "../src/dialogs/environments.rs"] mod environments;')
+    $source = Get-Content -Raw -Encoding utf8 (Join-Path $PSScriptRoot 'capture.rs')
     [IO.File]::WriteAllText($example, $source)
-    [IO.File]::WriteAllText($dialogCopy, $dialogs)
 
     cargo run --quiet --locked --example $exampleName -- $recording
     if ($LASTEXITCODE -ne 0) { throw "Rota capture failed ($LASTEXITCODE)." }
 } finally {
-    foreach ($file in $example, $dialogCopy) {
-        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
-    }
+    if (Test-Path -LiteralPath $example) { Remove-Item -LiteralPath $example }
     if ($createdExamples -and (Test-Path -LiteralPath $examples) -and !(Get-ChildItem -LiteralPath $examples -Force)) {
         Remove-Item -LiteralPath $examples
     }

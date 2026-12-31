@@ -1,14 +1,14 @@
-#[path = "../src/app.rs"]
+#[path = "../src/app/mod.rs"]
 mod app;
-#[path = "../src/collections.rs"]
+#[path = "../src/collections/mod.rs"]
 mod collections;
-#[path = "CAPTURE_DIALOG_MODULE"]
+#[path = "../src/dialogs/mod.rs"]
 mod dialogs;
-#[path = "../src/editor.rs"]
+#[path = "../src/editor/mod.rs"]
 mod editor;
 #[path = "../src/theme.rs"]
 mod theme;
-#[path = "../src/viewer.rs"]
+#[path = "../src/viewer/mod.rs"]
 mod viewer;
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, pos2, vec2};
