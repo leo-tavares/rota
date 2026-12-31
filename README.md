@@ -70,4 +70,4 @@ Review the JSON preview before exporting. By default, Rota clears values in reco
 
 Rota opens existing Relay and Rota workspaces in `%LOCALAPPDATA%\RelayHTTP\`. It also imports version 1 JSON exports from earlier releases. Close any older Rota window before opening the same workspace.
 
-See the [developer guide](AGENTS.md#development) for test commands and a map of the codebase.
+See the [maintenance guide](docs/maintenance.md) for the code map and test commands. The [AI benchmarks](benchmarks/README.md) compare token use and task results across revisions and models.
