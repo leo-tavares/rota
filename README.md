@@ -4,7 +4,7 @@ We built Rota to make API testing simpler. It’s a lightweight tool that focuse
 
 Rota is a native desktop HTTP client for Windows 11, built in Rust.
 
-![Rota sends a GET request to DummyJSON, scrolls through the JSON response, and opens the response headers.](outputs/media/rota-rust-demo.gif)
+![Rota in its light blue-green theme sends a GET request to DummyJSON, scrolls through the JSON response, and opens the response headers.](outputs/media/rota-teal-demo.gif)
 
 ## Key features
 
