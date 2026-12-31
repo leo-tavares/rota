@@ -1,14 +1,14 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt, copy_bidirectional},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     task::JoinHandle,
 };
 use tokio_native_tls::TlsAcceptor;
 
 use super::*;
 use crate::{
-    model::{Pair, ProxySettings, State},
+    model::{Pair, ProxyScheme, ProxySettings, State},
     request::prepare,
 };
 
