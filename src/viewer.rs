@@ -133,16 +133,17 @@ pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> O
     let previous_tab = viewer.header_tab;
     let previous_mode = viewer.mode;
     ui.horizontal(|ui| {
-        let color = match reply.status {
-            200..=299 => theme::SUCCESS,
-            400..=599 => theme::ERROR,
-            _ => theme::WARNING,
-        };
-        ui.label(
-            RichText::new(format!("{} {}", reply.status, reply.reason))
-                .color(color)
-                .strong(),
-        );
+        let (color, fill) = theme::status(reply.status);
+        let status = format!("{} {}", reply.status, reply.reason);
+        egui::Frame::new()
+            .fill(fill)
+            .corner_radius(4)
+            .inner_margin(egui::Margin::symmetric(7, 4))
+            .show(ui, |ui| {
+                ui.set_max_width((ui.available_width() - 300.0).clamp(95.0, 300.0));
+                ui.add(egui::Label::new(RichText::new(&status).color(color).strong()).truncate())
+                    .on_hover_text(&status);
+            });
         ui.label(theme::subdued(format!("{} ms", reply.elapsed.as_millis())));
         let unit = if reply.data.len() < 1024 {
             format!("{} B", reply.data.len())
@@ -161,6 +162,10 @@ pub fn show(ui: &mut Ui, viewer: &mut Viewer, reply: &Reply, request: &str) -> O
             if ui.button("Search").on_hover_text("Ctrl+F").clicked() {
                 viewer.search.open = !viewer.search.open;
                 viewer.search.focus = viewer.search.open;
+                if !viewer.search.open {
+                    viewer.search.found.clear();
+                    viewer.search.reindex = true;
+                }
             }
         });
     });
@@ -273,7 +278,12 @@ fn search_bar(
     headers_selected: bool,
 ) {
     ui.horizontal(|ui| {
-        let input = ui.add(TextEdit::singleline(&mut search.term).hint_text("Find in response"));
+        let width = (ui.available_width() - 280.0).clamp(95.0, 350.0);
+        let input = ui.add(
+            TextEdit::singleline(&mut search.term)
+                .desired_width(width)
+                .hint_text(theme::subdued("Find in response")),
+        );
         if search.focus {
             input.request_focus();
             search.focus = false;
@@ -288,15 +298,23 @@ fn search_bar(
                 (_, count) => format!("{} of {count}", search.current + 1),
             },
         ));
-        let previous = ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::Enter));
-        let next = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        let previous = (input.has_focus() || input.lost_focus())
+            && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::Enter));
+        let next = (input.has_focus() || input.lost_focus())
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        if previous || next {
+            input.request_focus();
+        }
         if ui.button("Previous").clicked() || previous {
             search.step(true);
         }
         if ui.button("Next").clicked() || next {
             search.step(false);
         }
-        if ui.small_button("×").on_hover_text("Close search").clicked()
+        if ui
+            .button("Close")
+            .on_hover_text("Close search (Esc)")
+            .clicked()
             || ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
         {
             search.open = false;
@@ -322,10 +340,10 @@ fn text(
             let mut layouter = |ui: &Ui, text: &str, width: f32| {
                 let wrap = if raw { f32::INFINITY } else { width };
                 let mut job =
-                    LayoutJob::simple(text.into(), FontId::monospace(13.0), theme::TEXT, wrap);
+                    LayoutJob::simple(text.into(), FontId::monospace(14.0), theme::TEXT, wrap);
                 if let Some(Found::Text(range)) = search.found.get(search.current) {
                     let format = egui::TextFormat {
-                        font_id: FontId::monospace(13.0),
+                        font_id: FontId::monospace(14.0),
                         color: theme::TEXT,
                         ..Default::default()
                     };
