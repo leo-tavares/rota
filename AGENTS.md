@@ -4,6 +4,7 @@ Rota is a Windows 11 desktop HTTP client written in Rust with egui. Use US Engli
 
 ## Development
 
+- Read the relevant section of the [architecture rules](docs/architecture-rules.md) before editing. Trace the actual execution path and fix the behavior in its owning layer.
 - Start with the entry point and focused check in the [maintenance guide](docs/maintenance.md#code-map). Search for the relevant symbol and read the surrounding code. Keep tool output to the lines needed to act or diagnose a failure.
 - Use the debug profile during development. See [restart on save](README.md#restart-on-save). Reserve release builds for final release validation.
 - Run `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` before landing a cross-module change. Run `cargo test --locked --lib transport::tls_tests` after changing proxy or TLS behavior.

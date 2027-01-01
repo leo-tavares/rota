@@ -1,5 +1,7 @@
 # Maintain Rota
 
+Read the [architecture rules](architecture-rules.md) for the responsibilities, boundaries, and extension points of each layer.
+
 ## Code map
 
 | Task | Start here | Focused check |
